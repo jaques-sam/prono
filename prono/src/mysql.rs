@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use log::info;
 use prono_api::{Answer, AnswerKind, Question, UserAnswer};
 use sqlx::Row;
@@ -190,9 +191,23 @@ impl Repo for MysqlRepo {
         Ok(true)
     }
 
+    async fn mark_invited(&self, survey_id: u64, first_name: &str, last_name: &str, at: DateTime<Utc>) -> Result<()> {
+        sqlx::query(
+            "UPDATE SurveyAllowedUser SET invited_at = ? WHERE survey_id = ? AND first_name = ? AND last_name = ?",
+        )
+        .bind(at)
+        .bind(survey_id)
+        .bind(first_name)
+        .bind(last_name)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     async fn allowed_users(&self, survey_id: u64) -> Result<Vec<ListedName>> {
-        let rows: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
-            "SELECT first_name, last_name, pass_phrase, email FROM SurveyAllowedUser WHERE survey_id = ?
+        type Row = (String, String, Option<String>, Option<String>, Option<DateTime<Utc>>);
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT first_name, last_name, pass_phrase, email, invited_at FROM SurveyAllowedUser WHERE survey_id = ?
              ORDER BY last_name, first_name",
         )
         .bind(survey_id)
@@ -200,11 +215,12 @@ impl Repo for MysqlRepo {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(first_name, last_name, pass_phrase, email)| ListedName {
+            .map(|(first_name, last_name, pass_phrase, email, invited_at)| ListedName {
                 first_name,
                 last_name,
                 pass_phrase,
                 email,
+                invited_at,
             })
             .collect())
     }

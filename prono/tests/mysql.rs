@@ -91,6 +91,7 @@ async fn name_lists_are_stored_and_matched_by_full_name() {
         last_name: "Lovelace".into(),
         pass_phrase: Some("pass-one".into()),
         email: None,
+        invited_at: None,
     };
     assert_eq!(repo.allowed_users(survey_id).await.unwrap(), std::slice::from_ref(&ada));
 
@@ -109,9 +110,22 @@ async fn name_lists_are_stored_and_matched_by_full_name() {
         email: Some("ada@example.org".into()),
         ..ada.clone()
     };
-    assert_eq!(repo.allowed_users(survey_id).await.unwrap(), [with_email]);
+    assert_eq!(
+        repo.allowed_users(survey_id).await.unwrap(),
+        std::slice::from_ref(&with_email)
+    );
+
+    // Stored in whole seconds, as UTC.
+    let at = chrono::DateTime::from_timestamp(1_796_000_000, 0).unwrap();
+    repo.mark_invited(survey_id, "ADA", "lovelace", at).await.unwrap();
+    let invited = ListedName {
+        invited_at: Some(at),
+        ..with_email
+    };
+    assert_eq!(repo.allowed_users(survey_id).await.unwrap(), [invited]);
+
     assert!(repo.set_email(survey_id, "Ada", "Lovelace", None).await.unwrap());
-    assert_eq!(repo.allowed_users(survey_id).await.unwrap(), [ada]);
+    assert_eq!(repo.allowed_users(survey_id).await.unwrap()[0].email, None);
     assert!(
         !repo
             .set_email(survey_id, "Ada", "Byron", Some("x@example.org"))

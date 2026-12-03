@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS SurveyAllowedUser (
     last_name VARCHAR(255) NOT NULL,
     pass_phrase VARCHAR(255),
     email VARCHAR(255),
+    -- When the last invitation was sent (UTC).
+    invited_at DATETIME,
     PRIMARY KEY (survey_id, first_name, last_name),
     INDEX idx_pass_phrase (pass_phrase)
 );
@@ -57,6 +59,7 @@ CREATE TABLE IF NOT EXISTS SurveyAllowedUser (
 ALTER TABLE SurveyAllowedUser ADD COLUMN IF NOT EXISTS pass_phrase VARCHAR(255);
 CREATE INDEX IF NOT EXISTS idx_pass_phrase ON SurveyAllowedUser (pass_phrase);
 ALTER TABLE SurveyAllowedUser ADD COLUMN IF NOT EXISTS email VARCHAR(255);
+ALTER TABLE SurveyAllowedUser ADD COLUMN IF NOT EXISTS invited_at DATETIME;
 
 -- Existing tables keep the character set they were created with: convert them.
 ALTER TABLE Users CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;

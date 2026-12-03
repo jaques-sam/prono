@@ -63,6 +63,7 @@ pass = "the_prono_db_password"
 ```
 
 Each setting can be overridden (or provided without a file) through `PRONO_DB_HOST`, `PRONO_DB_PORT`, `PRONO_DB_USER` and `PRONO_DB_PASS`.
+The file may also have the CLI's `[smtp]` section, see [Sending e-mail](../cli/README.md#sending-e-mail).
 
 
 ## Database
@@ -96,7 +97,8 @@ accepted from a listed name, else `403` with `"You are not on the list for this 
 an earlier version count again as soon as the survey says `"name_list": true`. Its `pass_phrase` column holds every
 listed name's personal pass phrase, which a survey with `"personal_pass_phrases": true` asks for instead of the shared
 one (`403` with `"Wrong pass phrase"` for a pass phrase that is not that name's own), and its `email` column the
-address an invitation can be sent to (`prono-cli surveys names email`). The script
+address an invitation can be sent to (`prono-cli surveys names email`), with `invited_at` (UTC) when the last one was
+sent (`prono-cli surveys names invite`). The script
 also converts a database and its tables to `utf8mb4`, which the
 emoji in surveys and answers need (`utf8mb3` fails with `Incorrect string value`); this needs a user with `ALTER`
 rights, so run it as root, like `create_db.sh` does.

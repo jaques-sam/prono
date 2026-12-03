@@ -67,6 +67,14 @@ pub enum NameAction {
         last_name: String,
         email: Option<String>,
     },
+    /// E-mail an invitation, with the link and the pass phrase, to the names on the list of a survey
+    /// that have an e-mail address but no invitation yet; or to one name, again if it had one
+    Invite {
+        survey_id: u64,
+        #[arg(requires = "last_name")]
+        first_name: Option<String>,
+        last_name: Option<String>,
+    },
     /// Take a participant off the name list of a survey
     Disallow {
         survey_id: u64,

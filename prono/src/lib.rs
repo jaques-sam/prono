@@ -9,7 +9,7 @@ mod mysql;
 mod repo;
 mod service;
 
-pub use config::DbConfig;
+pub use config::{DbConfig, SmtpConfig, SmtpTls};
 pub use error::{Error, Result};
 pub use memory::MemoryRepo;
 pub use mysql::MysqlRepo;

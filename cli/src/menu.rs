@@ -11,6 +11,7 @@ use prono_api::Survey;
 
 use crate::admin::{self, describe};
 use crate::commands::{Commands, NameAction, SurveyAction, UserAction};
+use crate::mail::Mailer;
 
 /// How the menus talk to the administrator. Going back (Esc) is `None`.
 pub trait Prompt {
@@ -25,11 +26,11 @@ pub trait Prompt {
 }
 
 /// Shows the main menu until the administrator quits (Esc).
-pub async fn run(repo: &dyn Repo, prompt: &mut impl Prompt) {
+pub async fn run(repo: &dyn Repo, mailer: &dyn Mailer, prompt: &mut impl Prompt) {
     while let Some(choice) = pick(prompt, "Prono admin (Esc quits)", &["Surveys", "Users"]) {
         match choice {
-            0 => surveys_menu(repo, prompt).await,
-            _ => users_menu(repo, prompt).await,
+            0 => surveys_menu(repo, mailer, prompt).await,
+            _ => users_menu(repo, mailer, prompt).await,
         }
     }
 }
@@ -40,14 +41,14 @@ fn pick(prompt: &mut impl Prompt, message: &str, options: &[&str]) -> Option<usi
 }
 
 /// Carries out `command` and shows what came of it.
-async fn execute(repo: &dyn Repo, prompt: &mut impl Prompt, command: Commands) {
-    match admin::run(repo, command).await {
+async fn execute(repo: &dyn Repo, mailer: &dyn Mailer, prompt: &mut impl Prompt, command: Commands) {
+    match admin::run(repo, mailer, command).await {
         Ok(message) => prompt.show(&message),
         Err(error) => prompt.show(&format!("error: {error}")),
     }
 }
 
-async fn surveys_menu(repo: &dyn Repo, prompt: &mut impl Prompt) {
+async fn surveys_menu(repo: &dyn Repo, mailer: &dyn Mailer, prompt: &mut impl Prompt) {
     let options = [
         "List the surveys",
         "Upload a survey file",
@@ -105,7 +106,7 @@ async fn surveys_menu(repo: &dyn Repo, prompt: &mut impl Prompt) {
                 }
             }
         };
-        execute(repo, prompt, Commands::Surveys { action }).await;
+        execute(repo, mailer, prompt, Commands::Surveys { action }).await;
     }
 }
 
@@ -120,6 +121,7 @@ async fn name_list_action(repo: &dyn Repo, prompt: &mut impl Prompt) -> Option<N
             "Show the names",
             "Add a name",
             "Set the e-mail address of a name",
+            "Send invitations by e-mail",
             "Remove a name",
         ],
     )? {
@@ -145,6 +147,7 @@ async fn name_list_action(repo: &dyn Repo, prompt: &mut impl Prompt) -> Option<N
                 email,
             })
         }
+        3 => invite_action(repo, prompt, survey_id).await,
         _ => {
             let listed = pick_listed(repo, prompt, survey_id, "Remove which name?").await?;
             Some(NameAction::Disallow {
@@ -154,6 +157,38 @@ async fn name_list_action(repo: &dyn Repo, prompt: &mut impl Prompt) -> Option<N
             })
         }
     }
+}
+
+/// Asks whom to invite to survey `survey_id`, and to confirm: e-mail cannot
+/// be taken back.
+async fn invite_action(repo: &dyn Repo, prompt: &mut impl Prompt, survey_id: u64) -> Option<NameAction> {
+    let whom = pick(
+        prompt,
+        "Invite whom? (Esc goes back)",
+        &[
+            "Everybody with an e-mail address not invited yet",
+            "One name, again if invited before",
+        ],
+    )?;
+    let (name, question) = if whom == 0 {
+        (
+            None,
+            format!("Send an invitation to everybody on the list of survey {survey_id} who has none yet?"),
+        )
+    } else {
+        let listed = pick_listed(repo, prompt, survey_id, "Invite which name?").await?;
+        let question = format!("Send an invitation to {}?", listed.full_name());
+        (Some((listed.first_name, listed.last_name)), question)
+    };
+    if !prompt.confirm(&question) {
+        return None;
+    }
+    let (first_name, last_name) = name.unzip();
+    Some(NameAction::Invite {
+        survey_id,
+        first_name,
+        last_name,
+    })
 }
 
 /// Asks which name on the list of survey `survey_id`.
@@ -180,7 +215,7 @@ async fn pick_listed(
     names.into_iter().nth(index)
 }
 
-async fn users_menu(repo: &dyn Repo, prompt: &mut impl Prompt) {
+async fn users_menu(repo: &dyn Repo, mailer: &dyn Mailer, prompt: &mut impl Prompt) {
     while let Some(choice) = pick(prompt, "Users (Esc goes back)", &["Show all users", "Delete a user"]) {
         let action = if choice == 0 {
             UserAction::Show
@@ -200,7 +235,7 @@ async fn users_menu(repo: &dyn Repo, prompt: &mut impl Prompt) {
             }
             UserAction::Delete { name }
         };
-        execute(repo, prompt, Commands::Users { action }).await;
+        execute(repo, mailer, prompt, Commands::Users { action }).await;
     }
 }
 
@@ -266,6 +301,7 @@ mod tests {
     use prono_api::{Submission, samples};
 
     use super::*;
+    use crate::mail::Outbox;
 
     /// What the administrator does next.
     enum Reply {
@@ -339,8 +375,12 @@ mod tests {
     }
 
     async fn navigate(repo: &MemoryRepo, replies: impl IntoIterator<Item = Reply>) -> Script {
+        navigate_mailing(repo, &Outbox::default(), replies).await
+    }
+
+    async fn navigate_mailing(repo: &MemoryRepo, outbox: &Outbox, replies: impl IntoIterator<Item = Reply>) -> Script {
         let mut script = Script::new(replies);
-        run(repo, &mut script).await;
+        run(repo, outbox, &mut script).await;
         script
     }
 
@@ -537,6 +577,7 @@ mod tests {
                 "Show the names",
                 "Add a name",
                 "Set the e-mail address of a name",
+                "Send invitations by e-mail",
                 "Remove a name"
             ]
         );
@@ -544,13 +585,53 @@ mod tests {
             script.shown,
             [
                 "'Ada Lovelace' may answer survey 2.",
-                "Ada Lovelace <ada@example.org>",
+                "Ada Lovelace <ada@example.org> [not invited]",
                 "'Ada Lovelace' has no e-mail address any more.",
                 "Ada Lovelace",
                 "'Ada Lovelace' may no longer answer survey 2.",
                 "Nobody is on the list of survey 2.",
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn invitations_are_sent_from_the_name_list_menu_after_confirming() {
+        let repo = MemoryRepo::with_surveys([samples::PERSONAL_JSON]);
+        for (first, last) in [("Ada", "Lovelace"), ("Bob", "Ray")] {
+            prono::allow_user(&repo, 6, first, last).await.unwrap();
+            let email = format!("{}@example.org", first.to_lowercase());
+            prono::set_email(&repo, 6, first, last, Some(&email)).await.unwrap();
+        }
+        let outbox = Outbox::default();
+        let invite = || {
+            [
+                Pick("Surveys"),
+                Pick("name list"),
+                Pick("Team day"),
+                Pick("invitations"),
+            ]
+        };
+
+        // Declined, or left halfway: nothing is sent.
+        let declined = invite()
+            .into_iter()
+            .chain([Pick("Everybody"), No, Pick("name list"), Pick("Team day")]);
+        let halfway = [Pick("invitations"), Pick("One name"), Back, Back, Back];
+        let script = navigate_mailing(&repo, &outbox, declined.chain(halfway)).await;
+        assert_eq!(script.shown, Vec::<String>::new());
+        assert_eq!(outbox.sent(), Vec::new());
+
+        let one = invite()
+            .into_iter()
+            .chain([Pick("One name"), Pick("Bob Ray"), Yes, Back, Back]);
+        let script = navigate_mailing(&repo, &outbox, one).await;
+        assert_eq!(script.shown, ["Invitation sent to Bob Ray <bob@example.org>."]);
+
+        let everybody = invite().into_iter().chain([Pick("Everybody"), Yes, Back, Back]);
+        let script = navigate_mailing(&repo, &outbox, everybody).await;
+        assert_eq!(script.shown, ["Invitation sent to Ada Lovelace <ada@example.org>."]);
+        let sent: Vec<_> = outbox.sent().into_iter().map(|mail| mail.to).collect();
+        assert_eq!(sent, ["bob@example.org", "ada@example.org"]);
     }
 
     #[tokio::test]

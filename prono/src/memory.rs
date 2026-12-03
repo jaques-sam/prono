@@ -1,6 +1,7 @@
 use std::sync::{Mutex, MutexGuard};
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use prono_api::{Answer, Question, UserAnswer};
 use uuid::Uuid;
 
@@ -135,6 +136,7 @@ impl Repo for MemoryRepo {
                     last_name: last_name.to_string(),
                     pass_phrase: Some(pass_phrase.to_string()),
                     email: None,
+                    invited_at: None,
                 },
             )),
         }
@@ -148,6 +150,13 @@ impl Repo for MemoryRepo {
         };
         listed.email = email.map(str::to_string);
         Ok(true)
+    }
+
+    async fn mark_invited(&self, survey_id: u64, first_name: &str, last_name: &str, at: DateTime<Utc>) -> Result<()> {
+        if let Some(listed) = listed_mut(&mut self.state(), survey_id, first_name, last_name) {
+            listed.invited_at = Some(at);
+        }
+        Ok(())
     }
 
     async fn disallow_user(&self, survey_id: u64, first_name: &str, last_name: &str) -> Result<()> {

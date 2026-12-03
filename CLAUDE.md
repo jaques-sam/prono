@@ -96,7 +96,7 @@ See the Architecture section of `README.md`. In short: every survey type is defi
 - **prono/**: server-side core
   - Use cases `upload_survey`, `submit`, `results` and `scores` (`service.rs`); the `Repo` also stores the survey definitions
   - `Repo` trait with `MysqlRepo` (runtime `sqlx` queries, one transaction per submission) and `MemoryRepo` (tests)
-  - `DbConfig::load()`: `secure_config.toml` plus `PRONO_DB_*` env overrides
+  - `DbConfig::load()`: `secure_config.toml` plus `PRONO_DB_*` env overrides; `SmtpConfig::load()` likewise with `[smtp]` and `PRONO_SMTP_*`
 
 - **backend/**: `actix-web` server; `rest.rs` holds the handlers, the API key check and the error to HTTP status mapping
 
@@ -106,6 +106,7 @@ See the Architecture section of `README.md`. In short: every survey type is defi
   - No business rules in the UI: put them in `prono_api` or `state.rs`
 
 - **cli/**: admin tool on top of `prono` (surveys, users): commands for scripts, and an interactive menu (`menu.rs`) when run without one; both go through `admin::run`
+  - `mail.rs`: the `Mailer` trait (`SmtpMailer` with `lettre`, `Outbox` in tests); only `surveys names invite` sends e-mail, from `noreply@kr8ium.com`
 
 ## Configuration
 
@@ -119,6 +120,8 @@ pass = "the_prono_db_password"
 ```
 
 Each setting can be overridden by `PRONO_DB_HOST`, `PRONO_DB_PORT`, `PRONO_DB_USER`, `PRONO_DB_PASS`.
+
+**Mail server** (CLI invitations only): an `[smtp]` section in the same file (`host`, `port`, `user`, `pass`, optional `tls`), overridden by `PRONO_SMTP_*`; see `cli/README.md`.
 
 **App backend URL:** native uses `PRONO_BACKEND_URL` (default: production); web uses `http://localhost:8081` when the URL contains `#dev`.
 

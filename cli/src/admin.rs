@@ -7,20 +7,22 @@ use prono::{ListedName, Repo};
 use prono_api::{Answer, Question, Results, Survey, check_name_parts};
 
 use crate::commands::{Commands, NameAction, SurveyAction, UserAction};
+use crate::mail::{Mail, Mailer, SURVEY_URL};
 
-/// Runs `command` and returns what to tell the administrator.
+/// Runs `command` and returns what to tell the administrator. Only
+/// [`NameAction::Invite`] uses `mailer`.
 ///
 /// # Errors
 ///
 /// A message for the administrator when the command cannot be carried out.
-pub async fn run(repo: &dyn Repo, command: Commands) -> Result<String, String> {
+pub async fn run(repo: &dyn Repo, mailer: &dyn Mailer, command: Commands) -> Result<String, String> {
     match command {
-        Commands::Surveys { action } => surveys(repo, action).await,
+        Commands::Surveys { action } => surveys(repo, mailer, action).await,
         Commands::Users { action } => users(repo, action).await,
     }
 }
 
-async fn surveys(repo: &dyn Repo, action: SurveyAction) -> Result<String, String> {
+async fn surveys(repo: &dyn Repo, mailer: &dyn Mailer, action: SurveyAction) -> Result<String, String> {
     match action {
         SurveyAction::List => {
             let surveys = prono::surveys(repo).await.map_err(|e| e.to_string())?;
@@ -53,7 +55,7 @@ async fn surveys(repo: &dyn Repo, action: SurveyAction) -> Result<String, String
             ))
         }
         SurveyAction::PassPhrase { survey_id, pass_phrase } => set_pass_phrase(repo, survey_id, &pass_phrase).await,
-        SurveyAction::Names { action } => names(repo, action).await,
+        SurveyAction::Names { action } => names(repo, mailer, action).await,
         SurveyAction::Scores { survey_id } => {
             let scores = prono::scores(repo, survey_id).await.map_err(|e| e.to_string())?;
             if scores.is_empty() {
@@ -112,8 +114,9 @@ async fn set_pass_phrase(repo: &dyn Repo, survey_id: u64, pass_phrase: &str) -> 
     ))
 }
 
-/// Changes or shows the name list of a survey that has one.
-async fn names(repo: &dyn Repo, action: NameAction) -> Result<String, String> {
+/// Changes or shows the name list of a survey that has one, or invites the
+/// names on it.
+async fn names(repo: &dyn Repo, mailer: &dyn Mailer, action: NameAction) -> Result<String, String> {
     match action {
         NameAction::Allow {
             survey_id,
@@ -154,6 +157,11 @@ async fn names(repo: &dyn Repo, action: NameAction) -> Result<String, String> {
                 None => Ok(format!("'{name}' has no e-mail address any more.")),
             }
         }
+        NameAction::Invite {
+            survey_id,
+            first_name,
+            last_name,
+        } => invite(repo, mailer, survey_id, first_name.zip(last_name)).await,
         NameAction::Disallow {
             survey_id,
             first_name,
@@ -177,14 +185,127 @@ async fn names(repo: &dyn Repo, action: NameAction) -> Result<String, String> {
     }
 }
 
-/// A line of the name list of `survey`: the name, its e-mail address, and
-/// its pass phrase if the survey asks for it.
+/// E-mails an invitation to survey `survey_id` to `name`, or to every name
+/// on its list that has an e-mail address and no invitation yet, and records
+/// when it was sent.
+///
+/// # Errors
+///
+/// A line for every name that could not be invited (after trying all), or
+/// why nobody could.
+async fn invite(
+    repo: &dyn Repo,
+    mailer: &dyn Mailer,
+    survey_id: u64,
+    name: Option<(String, String)>,
+) -> Result<String, String> {
+    let survey = require_name_list(repo, survey_id).await?;
+    let shared_pass_phrase = if survey.personal_pass_phrases {
+        None
+    } else {
+        let pass_phrases = repo.pass_phrases().await.map_err(|e| e.to_string())?;
+        let shared = pass_phrases.into_iter().find(|(id, _)| *id == survey_id);
+        let (_, pass_phrase) = shared.ok_or_else(|| {
+            format!(
+                "survey {survey_id} has no pass phrase to invite with: `surveys pass-phrase {survey_id} <pass phrase>`"
+            )
+        })?;
+        Some(pass_phrase)
+    };
+    let listed = repo.allowed_users(survey_id).await.map_err(|e| e.to_string())?;
+    let invitees: Vec<&ListedName> = match &name {
+        Some((first_name, last_name)) => {
+            let name = check_name_parts(first_name, last_name).map_err(|e| e.to_string())?;
+            let one = listed
+                .iter()
+                .find(|listed| prono_api::same_name(&listed.full_name(), &name))
+                .ok_or_else(|| format!("'{name}' is not on the list of survey {survey_id}"))?;
+            if one.email.is_none() {
+                return Err(format!(
+                    "'{name}' has no e-mail address: `surveys names email {survey_id} <first name> <last name> <address>`"
+                ));
+            }
+            vec![one]
+        }
+        None => listed
+            .iter()
+            .filter(|listed| listed.email.is_some() && listed.invited_at.is_none())
+            .collect(),
+    };
+    if invitees.is_empty() {
+        return Ok(format!(
+            "Nobody on the list of survey {survey_id} is waiting for an invitation (only names with an \
+             e-mail address get one). `surveys names invite {survey_id} <first name> <last name>` sends one again."
+        ));
+    }
+
+    let mut report = Vec::new();
+    let mut failed = false;
+    for listed in invitees {
+        let name = listed.full_name();
+        let Some(pass_phrase) = shared_pass_phrase.as_deref().or(listed.pass_phrase.as_deref()) else {
+            failed = true;
+            report.push(format!("'{name}' has no pass phrase yet: add the name again."));
+            continue;
+        };
+        let mail = invitation(&survey, listed, pass_phrase);
+        match mailer.send(&mail) {
+            Ok(()) => {
+                repo.mark_invited(survey_id, &listed.first_name, &listed.last_name, chrono::Utc::now())
+                    .await
+                    .map_err(|e| format!("sent to '{name}', but not recorded: {e}"))?;
+                report.push(format!("Invitation sent to {name} <{}>.", mail.to));
+            }
+            Err(err) => {
+                failed = true;
+                report.push(format!("Could not invite {name} <{}>: {err}", mail.to));
+            }
+        }
+    }
+    let report = lines(report);
+    if failed { Err(report) } else { Ok(report) }
+}
+
+/// The invitation of `listed`, who has an e-mail address, to `survey`.
+fn invitation(survey: &Survey, listed: &ListedName, pass_phrase: &str) -> Mail {
+    let personal = if survey.personal_pass_phrases {
+        "\nThis pass phrase is yours alone: please keep it to yourself.\n"
+    } else {
+        ""
+    };
+    let body = format!(
+        "Hello {first_name},\n\
+         \n\
+         You are invited to the survey \"{title}\".\n\
+         \n\
+         Open {SURVEY_URL} and enter:\n\
+         \n\
+         \x20   First name:  {first_name}\n\
+         \x20   Last name:   {last_name}\n\
+         \x20   Pass phrase: {pass_phrase}\n\
+         {personal}\
+         \n\
+         This e-mail was sent automatically: replies are not read.\n",
+        first_name = listed.first_name,
+        last_name = listed.last_name,
+        title = survey.title,
+    );
+    Mail {
+        to_name: listed.full_name(),
+        to: listed.email.clone().unwrap_or_default(),
+        subject: format!("Invitation: {}", survey.title),
+        body,
+    }
+}
+
+/// A line of the name list of `survey`: the name, its e-mail address and
+/// whether it was invited, and its pass phrase if the survey asks for it.
 fn describe_listed(survey: &Survey, listed: &ListedName) -> String {
-    let email = listed
-        .email
-        .as_ref()
-        .map(|email| format!(" <{email}>"))
-        .unwrap_or_default();
+    let email = match (&listed.email, listed.invited_at) {
+        (None, _) => String::new(),
+        (Some(email), None) => format!(" <{email}> [not invited]"),
+        (Some(email), Some(at)) => format!(" <{email}> [invited {}]", at.format("%Y-%m-%d %H:%M UTC")),
+    };
     let pass_phrase = match (&listed.pass_phrase, survey.personal_pass_phrases) {
         (_, false) => String::new(),
         (Some(pass_phrase), true) => format!(": {pass_phrase}"),
@@ -343,17 +464,18 @@ mod tests {
     use prono_api::samples;
 
     use super::*;
+    use crate::mail::Outbox;
 
     fn repo() -> MemoryRepo {
         MemoryRepo::with_surveys([samples::STARSHIP_JSON, samples::COURSE_JSON])
     }
 
     async fn ok(repo: &MemoryRepo, command: Commands) -> String {
-        run(repo, command).await.unwrap()
+        run(repo, &Outbox::default(), command).await.unwrap()
     }
 
     async fn err(repo: &MemoryRepo, command: Commands) -> String {
-        run(repo, command).await.unwrap_err()
+        run(repo, &Outbox::default(), command).await.unwrap_err()
     }
 
     fn survey_action(action: SurveyAction) -> Commands {
@@ -465,13 +587,13 @@ mod tests {
             email: Some("ada@example.org".into()),
         };
         ok(&repo, names(ada)).await;
-        assert_eq!(ok(&repo, show()).await, "Ada Lovelace <ada@example.org>");
+        assert_eq!(ok(&repo, show()).await, "Ada Lovelace <ada@example.org> [not invited]");
 
         assert_eq!(
             ok(&repo, email(2, "ada", "lovelace", Some("ada@lovelace.org"))).await,
             "The e-mail address of 'ada lovelace' is ada@lovelace.org."
         );
-        assert_eq!(ok(&repo, show()).await, "Ada Lovelace <ada@lovelace.org>");
+        assert_eq!(ok(&repo, show()).await, "Ada Lovelace <ada@lovelace.org> [not invited]");
         assert_eq!(
             ok(&repo, email(2, "Ada", "Lovelace", None)).await,
             "'Ada Lovelace' has no e-mail address any more."
@@ -487,6 +609,155 @@ mod tests {
                 .await
                 .contains("no name list")
         );
+    }
+
+    fn invite(survey_id: u64, name: Option<(&str, &str)>) -> Commands {
+        let (first_name, last_name) = name.map(|(first, last)| (first.into(), last.into())).unzip();
+        names(NameAction::Invite {
+            survey_id,
+            first_name,
+            last_name,
+        })
+    }
+
+    /// Survey 6 (personal pass phrases) with Ada and Bob (e-mail addresses)
+    /// and Cy (none) on its list.
+    async fn personal_with_names() -> MemoryRepo {
+        let repo = MemoryRepo::with_surveys([samples::PERSONAL_JSON]);
+        for (first, last, email) in [
+            ("Ada", "Lovelace", Some("ada@example.org")),
+            ("Bob", "Ray", Some("bob@example.org")),
+            ("Cy", "Young", None),
+        ] {
+            let allow = NameAction::Allow {
+                survey_id: 6,
+                first_name: first.into(),
+                last_name: last.into(),
+                email: email.map(Into::into),
+            };
+            ok(&repo, names(allow)).await;
+        }
+        repo
+    }
+
+    async fn pass_phrase_of(repo: &MemoryRepo, last_name: &str) -> String {
+        let names = repo.allowed_users(6).await.unwrap();
+        let listed = names.into_iter().find(|listed| listed.last_name == last_name).unwrap();
+        listed.pass_phrase.unwrap()
+    }
+
+    #[tokio::test]
+    async fn invitations_go_to_listed_names_with_an_address_once() {
+        let repo = personal_with_names().await;
+        let outbox = Outbox::default();
+        let show = || names(NameAction::Show { survey_id: 6 });
+        let shown = ok(&repo, show()).await;
+        assert!(
+            shown.contains("Ada Lovelace <ada@example.org> [not invited]: "),
+            "{shown}"
+        );
+
+        let report = run(&repo, &outbox, invite(6, None)).await.unwrap();
+        assert_eq!(
+            report,
+            "Invitation sent to Ada Lovelace <ada@example.org>.\nInvitation sent to Bob Ray <bob@example.org>."
+        );
+        let sent = outbox.sent();
+        assert_eq!(sent.len(), 2);
+        let ada = &sent[0];
+        assert_eq!(
+            (ada.to_name.as_str(), ada.to.as_str(), ada.subject.as_str()),
+            ("Ada Lovelace", "ada@example.org", "Invitation: Team day")
+        );
+        let pass_phrase = pass_phrase_of(&repo, "Lovelace").await;
+        for line in [
+            "Hello Ada,\n",
+            "\"Team day\"",
+            "Open https://kr8ium.com/survey/ and enter:",
+            "    First name:  Ada\n",
+            "    Last name:   Lovelace\n",
+            &format!("    Pass phrase: {pass_phrase}\n"),
+            "yours alone",
+        ] {
+            assert!(ada.body.contains(line), "{line:?} in {}", ada.body);
+        }
+        assert!(
+            sent[1].body.contains(&pass_phrase_of(&repo, "Ray").await),
+            "{}",
+            sent[1].body
+        );
+
+        let shown = ok(&repo, show()).await;
+        assert!(shown.contains("Ada Lovelace <ada@example.org> [invited 20"), "{shown}");
+        assert!(shown.contains(" UTC]: "), "{shown}");
+        assert!(shown.contains("Cy Young: "), "{shown}");
+
+        // Nobody is left: no second invitation.
+        let report = run(&repo, &outbox, invite(6, None)).await.unwrap();
+        assert!(
+            report.starts_with("Nobody on the list of survey 6 is waiting"),
+            "{report}"
+        );
+        assert_eq!(outbox.sent().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn one_name_is_invited_again_on_request() {
+        let repo = personal_with_names().await;
+        let outbox = Outbox::default();
+        ok(&repo, invite(6, None)).await;
+
+        let report = run(&repo, &outbox, invite(6, Some(("ada", "LOVELACE")))).await.unwrap();
+        assert_eq!(report, "Invitation sent to Ada Lovelace <ada@example.org>.");
+        assert_eq!(outbox.sent().len(), 1);
+
+        let message = err(&repo, invite(6, Some(("Cy", "Young")))).await;
+        assert!(message.starts_with("'Cy Young' has no e-mail address"), "{message}");
+        let message = err(&repo, invite(6, Some(("Dee", "Dee")))).await;
+        assert_eq!(message, "'Dee Dee' is not on the list of survey 6");
+    }
+
+    #[tokio::test]
+    async fn a_failed_invitation_is_reported_and_tried_again_next_time() {
+        let repo = personal_with_names().await;
+        let outbox = Outbox {
+            refuse: Some("ada@example.org"),
+            ..Outbox::default()
+        };
+        let report = run(&repo, &outbox, invite(6, None)).await.unwrap_err();
+        assert_eq!(
+            report,
+            "Could not invite Ada Lovelace <ada@example.org>: refused\nInvitation sent to Bob Ray <bob@example.org>."
+        );
+        let outbox = Outbox::default();
+        run(&repo, &outbox, invite(6, None)).await.unwrap();
+        assert_eq!(outbox.sent()[0].to, "ada@example.org");
+        assert_eq!(outbox.sent().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_survey_without_personal_pass_phrases_invites_with_its_own() {
+        let repo = repo();
+        let ada = NameAction::Allow {
+            survey_id: 2,
+            first_name: "Ada".into(),
+            last_name: "Lovelace".into(),
+            email: Some("ada@example.org".into()),
+        };
+        ok(&repo, names(ada)).await;
+        let message = err(&repo, invite(2, None)).await;
+        assert!(
+            message.starts_with("survey 2 has no pass phrase to invite with"),
+            "{message}"
+        );
+
+        repo.set_pass_phrase(2, "rust rocks").await.unwrap();
+        let outbox = Outbox::default();
+        run(&repo, &outbox, invite(2, None)).await.unwrap();
+        let body = &outbox.sent()[0].body;
+        assert!(body.contains("    Pass phrase: rust rocks\n"), "{body}");
+        assert!(!body.contains("yours alone"), "{body}");
+        assert!(err(&repo, invite(1, None)).await.contains("no name list"));
     }
 
     fn disallow(survey_id: u64, first_name: &str, last_name: &str) -> Commands {

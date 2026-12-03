@@ -28,7 +28,12 @@ It has the following functionality:
     `"personal_pass_phrases": true` is opened with it instead of the shared pass phrase, and `allow` and `show` tell it
   - `surveys names allow ... --email <address>` and `surveys names email <survey id> <first name> <last name>
     [<address>]`: the e-mail address of a name on a list, where an invitation can be sent (without an address,
-    `email` removes it); `show` lists them
+    `email` removes it); `show` lists them, with whether and when they were invited
+  - `surveys names invite <survey id> [<first name> <last name>]`: e-mails an invitation from
+    `noreply@kr8ium.com`, with the link (`https://kr8ium.com/survey/`), the name to enter and the pass phrase (the
+    personal one, or else the survey's), to every listed name that has an e-mail address and no invitation yet; or to
+    the one name given, also when it had one. When it was sent is stored in `SurveyAllowedUser.invited_at`. Only this
+    command (or *Send invitations* in the menu, after confirming) sends e-mail. It needs the `[smtp]` settings below
   - `surveys scores <survey id>`: the ranking of a scored survey
   - `surveys answers <survey id> [--user <name>]`: the answers of all participants, or of one (always all of them,
     also for a survey with `"private_results": true`)
@@ -58,6 +63,24 @@ flowchart LR
   and read results. Everything in this CLI (uploading surveys, pass phrases, name lists, users) is only possible
   with direct database access.
 - Treat `secure_config.toml` as the administrator's key: whoever has it can read and change everything.
+
+## Sending e-mail
+
+Invitations go through the mail server in the `[smtp]` section of the same `secure_config.toml` (only needed to send
+them; each setting can be overridden by `PRONO_SMTP_HOST`, `PRONO_SMTP_PORT`, `PRONO_SMTP_USER`, `PRONO_SMTP_PASS`
+and `PRONO_SMTP_TLS`):
+
+```toml
+[smtp]
+host = "mail.samagali.myds.me"  # Synology MailPlus
+port = 825
+user = "the_mail_user"
+pass = "the_mail_password"
+# tls = "starttls"              # or "implicit"; by default implicit on port 465, STARTTLS on any other
+```
+
+The certificate must match `host`. The account must be allowed to send as `noreply@kr8ium.com`, and kr8ium.com
+needs SPF (and preferably DKIM) records for the mail server, or the invitations end up as spam.
 
 
 ## Build & Run

@@ -1,5 +1,6 @@
 mod admin;
 mod commands;
+mod mail;
 mod menu;
 mod terminal;
 
@@ -8,7 +9,7 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use commands::Commands;
-use prono::{DbConfig, MysqlRepo};
+use prono::{DbConfig, MysqlRepo, SmtpConfig};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -39,10 +40,12 @@ async fn run(cli: Cli) -> Result<(), String> {
     }
     let config = DbConfig::load()?;
     let repo = MysqlRepo::connect(&config).await.map_err(|e| e.to_string())?;
+    // Only needed to send invitations: a missing setting is told then.
+    let mailer = mail::SmtpMailer::new(SmtpConfig::load());
 
     match cli.command {
-        Some(command) => println!("{}", admin::run(&repo, command).await?),
-        None => menu::run(&repo, &mut terminal::Terminal).await,
+        Some(command) => println!("{}", admin::run(&repo, &mailer, command).await?),
+        None => menu::run(&repo, &mailer, &mut terminal::Terminal).await,
     }
     Ok(())
 }
@@ -145,6 +148,28 @@ mod tests {
                 })
             );
         }
+    }
+
+    #[test]
+    fn parse_invitations_to_everybody_or_one_name() {
+        let invite = |first_name: Option<&str>, last_name: Option<&str>| {
+            Some(Commands::Surveys {
+                action: SurveyAction::Names {
+                    action: NameAction::Invite {
+                        survey_id: 6,
+                        first_name: first_name.map(Into::into),
+                        last_name: last_name.map(Into::into),
+                    },
+                },
+            })
+        };
+        assert_eq!(parse(&["surveys", "names", "invite", "6"]).unwrap(), invite(None, None));
+        assert_eq!(
+            parse(&["surveys", "names", "invite", "6", "Ada", "Lovelace"]).unwrap(),
+            invite(Some("Ada"), Some("Lovelace"))
+        );
+        // A first name alone is no name.
+        assert!(parse(&["surveys", "names", "invite", "6", "Ada"]).is_err());
     }
 
     #[test]

@@ -85,7 +85,7 @@ cargo run --bin prono-cli -- surveys upload my_survey.json
   answers are submitted).
 - `personal_pass_phrases` is optional (default `false`), and only for a survey with a name list. Every name put on a
   list gets a pass phrase of its own, like `k7mq-x4pt-9vhe` (`surveys names allow` tells it, `surveys names show`
-  lists them); with `"personal_pass_phrases": true` the survey is opened with that one instead of the shared pass
+  lists them, `surveys names invite` e-mails them); with `"personal_pass_phrases": true` the survey is opened with that one instead of the shared pass
   phrase, and only together with that name. So nobody can answer, or see private results, in somebody else's name.
   Case does not matter when it is typed.
 - `private_results` is optional (default `false`). With `"private_results": true` the results screen shows a

@@ -6,10 +6,12 @@ edition = "2024"
 [dependencies]
 prono = { path = "../prono" }
 prono_api = { path = "../api" }
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 clap = { version = "4", features = ["derive"] }
 inquire = { version = "0.9", default-features = false, features = ["crossterm"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 env_logger = "0.11"
+lettre = { version = "0.11.25", default-features = false, features = ["builder", "hostname", "pool", "rustls-tls", "smtp-transport"] }
 
 [dev-dependencies]
 prono_api = { path = "../api", features = ["samples"] }

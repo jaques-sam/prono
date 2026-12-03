@@ -4,6 +4,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use actix_cors::Cors;
+use actix_web::middleware::Logger;
 use actix_web::{App, HttpServer, http::header, web};
 use log::{error, info};
 use prono::{DbConfig, MysqlRepo, Repo};
@@ -21,7 +22,8 @@ const ALLOWED_ORIGINS: &[&str] = &[
 
 #[actix_web::main]
 async fn main() -> ExitCode {
-    env_logger::init();
+    // `info` unless `RUST_LOG` says otherwise: the access log and the warnings are the way to see what failed.
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
@@ -45,7 +47,12 @@ async fn run() -> Result<(), String> {
             .allowed_headers([header::CONTENT_TYPE, header::AUTHORIZATION])
             .allowed_header(prono_api::DEVICE_ID_HEADER)
             .max_age(3600);
-        App::new().wrap(cors).app_data(repo.clone()).configure(rest::routes)
+        App::new()
+            .wrap(cors)
+            // Status and duration of every request, so a failure always leaves a line (method, path, status).
+            .wrap(Logger::new("%a \"%r\" %s %Dms"))
+            .app_data(repo.clone())
+            .configure(rest::routes)
     })
     .bind(ADDRESS)
     .map_err(|err| format!("cannot listen on {}:{}: {err}", ADDRESS.0, ADDRESS.1))?

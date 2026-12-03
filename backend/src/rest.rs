@@ -1,6 +1,6 @@
 use actix_web::http::{StatusCode, header};
 use actix_web::{HttpRequest, HttpResponse, ResponseError, get, post, web};
-use log::error;
+use log::{error, warn};
 use prono::{Error, Repo};
 use prono_api::{API_KEY, DEVICE_ID_HEADER, Entry, Submission};
 
@@ -8,7 +8,12 @@ use prono_api::{API_KEY, DEVICE_ID_HEADER, Entry, Submission};
 /// [`prono_api::surveys_path`], [`prono_api::entry_path`], [`prono_api::scores_path`] and
 /// [`prono_api::user_path`].
 pub fn routes(config: &mut web::ServiceConfig) {
+    // A body or path that does not parse is a rejected request like any other: logged, and answered like one.
+    let json = web::JsonConfig::default().error_handler(|err, _| ApiError::Malformed(err.to_string()).into());
+    let path = web::PathConfig::default().error_handler(|err, _| ApiError::Malformed(err.to_string()).into());
     config
+        .app_data(json)
+        .app_data(path)
         .service(submit_answers)
         .service(open_surveys)
         .service(enter_survey)
@@ -115,6 +120,8 @@ enum ApiError {
     Unauthorized,
     #[error("Missing {DEVICE_ID_HEADER} header")]
     MissingDeviceId,
+    #[error("Malformed request: {0}")]
+    Malformed(String),
     #[error(transparent)]
     Prono(#[from] Error),
 }
@@ -123,7 +130,7 @@ impl ResponseError for ApiError {
     fn status_code(&self) -> StatusCode {
         match self {
             ApiError::Unauthorized => StatusCode::UNAUTHORIZED,
-            ApiError::MissingDeviceId => StatusCode::BAD_REQUEST,
+            ApiError::MissingDeviceId | ApiError::Malformed(_) => StatusCode::BAD_REQUEST,
             ApiError::Prono(err) => match err {
                 Error::Invalid(_) | Error::InvalidDeviceId | Error::InvalidSurvey(_) => StatusCode::BAD_REQUEST,
                 Error::DeviceMismatch | Error::DeviceInUse | Error::NotListed | Error::WrongPassPhrase => {
@@ -136,14 +143,16 @@ impl ResponseError for ApiError {
     }
 
     fn error_response(&self) -> HttpResponse {
-        let message = if let ApiError::Prono(Error::Repository(_)) = self {
+        let status = self.status_code();
+        let message = if status.is_server_error() {
             // Details stay in the log, not in front of participants.
-            error!("{self}");
+            error!("{status}: {self}");
             "Internal server error".to_string()
         } else {
+            warn!("{status}: {self}");
             self.to_string()
         };
-        HttpResponse::build(self.status_code()).json(message)
+        HttpResponse::build(status).json(message)
     }
 }
 
@@ -513,6 +522,22 @@ mod tests {
                 StatusCode::BAD_REQUEST,
             ]
         );
+    }
+
+    #[actix_web::test]
+    async fn a_malformed_request_is_a_bad_request_with_a_message() {
+        let not_json = actix_test::TestRequest::post()
+            .uri(&prono_api::answers_path(SURVEY_ID))
+            .insert_header((header::AUTHORIZATION, format!("Bearer {API_KEY}")))
+            .insert_header((DEVICE_ID_HEADER, "dev-1"))
+            .insert_header((header::CONTENT_TYPE, "application/json"))
+            .set_payload("{not json");
+        let not_a_number = actix_test::TestRequest::get().uri("/api/surveys/abc/answers");
+        for req in [not_json, not_a_number] {
+            let (statuses, body) = run(vec![req]).await;
+            assert_eq!(statuses, [StatusCode::BAD_REQUEST]);
+            assert!(body.starts_with("\"Malformed request: "), "{body}");
+        }
     }
 
     #[test]

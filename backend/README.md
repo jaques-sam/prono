@@ -31,7 +31,7 @@ An `<answer>` is `{"PredictionDate": {"day": null, "month": 3, "year": 2026}}` o
 - `Authorization: Bearer <prono_api::API_KEY>`. The key is baked into the apps, including the public web app, so it only keeps out casual scripts.
 - `X-Device-Id: <device id>`, generated and stored by the app.
 
-Errors come back as a JSON string meant for the participant: `400` for an invalid submission, `401` for a bad API key, `403` for a device conflict, `409` when the survey was answered before, `500` otherwise (details only in the log).
+Errors come back as a JSON string meant for the participant: `400` for an invalid submission, `401` for a bad API key, `403` for a device conflict, `409` when the survey was answered before, `500` otherwise (details only in the log). The backend logs at `info` unless `RUST_LOG` says otherwise: one access-log line per request (client, request, status, duration), and a `WARN` (rejected, `4xx`) or `ERROR` (`5xx`, with the cause) line for every failed one; on the NAS it is `target/prono-backend.log` of the package.
 
 
 ## Rules
@@ -134,3 +134,5 @@ Then install the generated `target/prono-backend.spk` file on the NAS using the 
 You can then start the service from the Package Center UI.
 
 This needs an env file at `/var/packages/prono-backend/etc/env` with the `PRONO_DB_*` environment variables from the [configuration](#configuration).
+
+Logs can be found in `/var/packages/prono-backend/target/prono-backend.log`

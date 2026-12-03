@@ -62,7 +62,7 @@ impl Repo for MemoryRepo {
             .state()
             .users
             .iter()
-            .find(|(u, _)| u == user)
+            .find(|(u, _)| prono_api::same_name(u, user))
             .map(|(_, d)| d.clone()))
     }
 
@@ -77,15 +77,23 @@ impl Repo for MemoryRepo {
 
     async fn save_answers(&self, user: &str, device_id: &str, answers: &[(Uuid, Answer)]) -> Result<()> {
         let mut state = self.state();
-        let answered = |question_id: &Uuid| state.answers.iter().any(|(u, q, _)| u == user && q == question_id);
+        // Like the database: a name matches regardless of case, and its
+        // answers are stored under the name as it was first registered.
+        let registered = state
+            .users
+            .iter()
+            .find(|(u, _)| prono_api::same_name(u, user))
+            .map(|(u, _)| u.clone());
+        let user = registered.clone().unwrap_or_else(|| user.to_string());
+        let answered = |question_id: &Uuid| state.answers.iter().any(|(u, q, _)| *u == user && q == question_id);
         if answers.iter().any(|(question_id, _)| answered(question_id)) {
             return Err(Error::AnswerExists);
         }
-        if !state.users.iter().any(|(u, _)| u == user) {
-            state.users.push((user.to_string(), device_id.to_string()));
+        if registered.is_none() {
+            state.users.push((user.clone(), device_id.to_string()));
         }
         for (question_id, answer) in answers {
-            state.answers.push((user.to_string(), *question_id, answer.clone()));
+            state.answers.push((user.clone(), *question_id, answer.clone()));
         }
         Ok(())
     }
@@ -230,6 +238,27 @@ mod tests {
                 answer: text("a")
             }]
         );
+    }
+
+    #[tokio::test]
+    async fn names_match_regardless_of_case_like_in_the_database() {
+        let repo = MemoryRepo::default();
+        repo.save_answers("Alice Adams", "dev-1", &[(Q1, text("a"))])
+            .await
+            .unwrap();
+        assert_eq!(repo.device_of("alice ADAMS").await.unwrap().as_deref(), Some("dev-1"));
+
+        // The same participant: stored under the name as first registered.
+        repo.save_answers("alice adams", "dev-1", &[(Q2, text("b"))])
+            .await
+            .unwrap();
+        assert_eq!(repo.users().await.unwrap(), ["Alice Adams"]);
+        assert_eq!(repo.answers(&question(Q2)).await.unwrap()[0].user, "Alice Adams");
+        let err = repo
+            .save_answers("ALICE ADAMS", "dev-1", &[(Q1, text("c"))])
+            .await
+            .unwrap_err();
+        assert_eq!(err, Error::AnswerExists);
     }
 
     #[tokio::test]

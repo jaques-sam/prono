@@ -1,4 +1,4 @@
-use log::info;
+use log::{error, info};
 use prono_api::{Entry, Invalid, Results, Score, Submission, Survey, check_user_name};
 
 use crate::{Error, Repo, Result};
@@ -71,18 +71,26 @@ async fn check_entry(repo: &dyn Repo, survey: &Survey, user: &str, pass_phrase: 
 
 /// The surveys that `pass_phrase` (see [`prono_api::clean_pass_phrase`])
 /// opens, by id: the only way a participant gets to see a survey. A survey
-/// without a pass phrase, set by nobody yet, stays closed.
+/// without a pass phrase, set by nobody yet, stays closed. A survey whose
+/// stored definition cannot be read is logged and left out, so it does not
+/// take the others down with it.
 ///
 /// # Errors
 ///
 /// [`Error::WrongPassPhrase`] if it opens none, or a repository error.
 pub async fn open_surveys(repo: &dyn Repo, pass_phrase: Option<&str>) -> Result<Vec<Survey>> {
-    let ids = opened_by(repo, pass_phrase).await?;
-    let open: Vec<_> = surveys(repo)
-        .await?
-        .into_iter()
-        .filter(|survey| ids.contains(&survey.id))
-        .collect();
+    let mut ids = opened_by(repo, pass_phrase).await?;
+    ids.sort_unstable();
+    let mut open = Vec::new();
+    for id in ids {
+        let Some(definition) = repo.survey_definition(id).await? else {
+            continue;
+        };
+        match stored(&definition) {
+            Ok(survey) => open.push(survey),
+            Err(err) => error!("survey {id} is left out, {err}"),
+        }
+    }
     if open.is_empty() {
         Err(Error::WrongPassPhrase)
     } else {
@@ -667,6 +675,16 @@ mod tests {
             assert!(matches!(err, Error::InvalidSurvey(_)), "{json}");
         }
         assert_eq!(surveys(&repo).await.unwrap(), Vec::<Survey>::new());
+    }
+
+    #[tokio::test]
+    async fn a_corrupt_survey_does_not_hide_the_other_open_surveys() {
+        let repo = repo().await;
+        repo.set_pass_phrase(COURSE_ID, PASS_PHRASE).await.unwrap();
+        repo.save_survey_definition(SURVEY_ID, r#"{"survey_id": 1, "unknown_field": true}"#)
+            .await
+            .unwrap();
+        assert_eq!(ids(&open_surveys(&repo, Some(PASS_PHRASE)).await.unwrap()), [COURSE_ID]);
     }
 
     #[tokio::test]

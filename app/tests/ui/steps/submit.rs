@@ -1,5 +1,4 @@
 use cucumber::{given, then, when};
-use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
 use crate::fake_backend::{FEEDBACK_TITLE, PASS_PHRASE};
 use crate::world::World;
@@ -43,16 +42,10 @@ fn server_received_count(world: &mut World, count: usize) {
 
 #[then(expr = "the {string} button is enabled")]
 fn button_enabled(world: &mut World, label: String) {
-    let button = world
-        .harness
-        .get_by_role_and_label(egui::accesskit::Role::Button, &label);
-    assert!(!button.accesskit_node().is_disabled(), "\"{label}\" is disabled");
+    assert!(!world.button_is_disabled(&label), "\"{label}\" is disabled");
 }
 
 #[then(expr = "the {string} button is disabled")]
 fn button_disabled(world: &mut World, label: String) {
-    let button = world
-        .harness
-        .get_by_role_and_label(egui::accesskit::Role::Button, &label);
-    assert!(button.accesskit_node().is_disabled(), "\"{label}\" is enabled");
+    assert!(world.button_is_disabled(&label), "\"{label}\" is enabled");
 }

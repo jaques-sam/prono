@@ -128,6 +128,14 @@ impl World {
         self.settle();
     }
 
+    /// Whether the button `label` is shown greyed out.
+    pub fn button_is_disabled(&self, label: &str) -> bool {
+        self.harness
+            .get_by_role_and_label(Role::Button, label)
+            .accesskit_node()
+            .is_disabled()
+    }
+
     pub fn has_button(&self, label: &str) -> bool {
         self.harness.query_by_role_and_label(Role::Button, label).is_some()
     }

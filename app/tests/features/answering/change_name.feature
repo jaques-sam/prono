@@ -13,13 +13,12 @@ Feature: Changing my name
     And the name fields show "Sam" and "Smith"
 
   Scenario: After a name that is taken I can use another name
-    Given "Alice Adams" already answered "C" to "What is your background" from another device
-    And I am answering the survey as "Alice Adams"
-    When I submit my answers
-    Then I see the error "This name is registered on another device"
-    When I go back to change my name
-    Then I am on the start screen
-    And I see no error
+    Given "Alice Adams" already answered from another device
+    And I entered the name "Alice Adams"
+    And I wait 1 seconds
+    And I entered the pass phrase "open sesame"
+    And I submitted the pass phrase
+    Then I cannot open the Starship survey
     When I enter the name "Alice Baker"
     And I start the survey
     And I submit my answers

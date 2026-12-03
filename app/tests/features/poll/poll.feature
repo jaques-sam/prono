@@ -95,9 +95,10 @@ Feature: Poll questions
     And the poll results show "C++: 1 vote (100%)"
     And the poll results show "C: 0 votes (0%)"
 
-  Scenario: Another device does not see the answers of a participant
+  Scenario: Another device cannot open the survey of a participant, nor see the answers
     Given "Sam Smith" already answered "C" to "What is your background" from another device
     When I enter the name "Sam Smith"
     And I start the course survey
-    Then I see the question "What is your background"
-    And the "Submit" button is enabled
+    Then I see the warning that "Sam Smith" can only be used on the device it answered from
+    And I cannot open the course survey
+    And I am not answering a survey

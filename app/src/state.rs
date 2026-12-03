@@ -102,8 +102,8 @@ enum Request {
     Scores(Pending<Vec<Score>>),
 }
 
-/// Finding out, while the name is typed, whether it already filled in a
-/// survey.
+/// Finding out, while the name is typed, whether it filled in a survey from
+/// another device: a name stays bound to that device.
 #[derive(Default)]
 struct NameCheck {
     /// The full name as last seen, and when it changed (in seconds).
@@ -111,8 +111,8 @@ struct NameCheck {
     changed_at: f64,
     /// The name being asked about, and the answer to come.
     pending: Option<(String, Pending<bool>)>,
-    /// The last answer: a name and whether it answered, `None` if the lookup
-    /// failed.
+    /// The last answer: a name and whether it is bound to another device,
+    /// `None` if the lookup failed.
     answer: Option<(String, Option<bool>)>,
 }
 
@@ -207,7 +207,6 @@ impl State {
                         self.phase = Phase::Done { survey };
                         self.results = None;
                         self.scores = None;
-                        self.mark_answered();
                     }
                     other => self.phase = other,
                 },
@@ -237,17 +236,6 @@ impl State {
             } else if survey.scored && self.scores.is_none() {
                 self.request = Some(Request::Scores(backend.scores(survey.id)));
             }
-        }
-    }
-
-    /// The name has just filled in a survey: what is known about it changes,
-    /// but not the surveys it is offered.
-    fn mark_answered(&mut self) {
-        let name = prono_api::full_name(&self.first_name, &self.last_name);
-        if let Some((asked, Some(answered))) = &mut self.name_check.answer
-            && *asked == name
-        {
-            *answered = true;
         }
     }
 
@@ -315,21 +303,35 @@ impl State {
         if wait > 0.0 {
             return Some(wait);
         }
-        let answered = backend.has_answered(&name);
-        check.pending = Some((name, answered));
+        let elsewhere = backend.bound_elsewhere(&name);
+        check.pending = Some((name, elsewhere));
         None
     }
 
-    /// A warning for the participant if the typed name already filled in a
-    /// survey, once the backend said so.
+    /// A warning for the participant if the typed name filled in a survey
+    /// from another device, once the backend said so.
     pub fn name_warning(&self) -> Option<String> {
         let name = self.full_name().ok()?;
         match &self.name_check.answer {
             Some((asked, Some(true))) if *asked == name => Some(format!(
-                "\"{name}\" already filled in a survey. If that was not you, please use another name."
+                "For security reasons, \"{name}\" can only open surveys on the device it filled in a survey with: \
+                 your answers can only be seen there. If that was not you, please use another name."
             )),
             _ => None,
         }
+    }
+
+    /// Whether the typed name may open a survey on this device: not while the
+    /// backend is still asked about it, nor when it filled in a survey from
+    /// another device (that one stays the only device it can answer from or
+    /// see its answers on). A name that is not filled in, or a failed lookup,
+    /// does not hold it back: starting reports the former, and the backend
+    /// still refuses a submission from the wrong device.
+    pub fn may_start(&self) -> bool {
+        let Ok(name) = self.full_name() else {
+            return true;
+        };
+        matches!(&self.name_check.answer, Some((asked, elsewhere)) if *asked == name && *elsewhere != Some(true))
     }
 
     /// Asks the backend for the surveys the typed pass phrase opens: nothing
@@ -366,6 +368,9 @@ impl State {
                 return;
             }
         };
+        if !self.may_start() {
+            return;
+        }
         let survey = self
             .open_surveys()
             .and_then(|surveys| surveys.iter().find(|survey| survey.id == survey_id))
@@ -477,7 +482,7 @@ mod tests {
         /// What `scores` returns, or never answers if `None`.
         scores_answer: Option<Result<Vec<Score>, String>>,
         scores_requests: Cell<usize>,
-        /// What `has_answered` returns, or never answers if `None`.
+        /// What `bound_elsewhere` returns, or never answers if `None`.
         name_answer: Option<Result<bool, String>>,
         name_requests: RefCell<Vec<String>>,
         /// What `results` returns, or never answers if `None`.
@@ -532,9 +537,9 @@ mod tests {
             self
         }
 
-        /// Everyone already filled in a survey (or nobody did).
-        fn with_answered(self, answered: bool) -> Self {
-            self.with_name_answer(Some(Ok(answered)))
+        /// Every name filled in a survey from another device (or none did).
+        fn with_elsewhere(self, elsewhere: bool) -> Self {
+            self.with_name_answer(Some(Ok(elsewhere)))
         }
     }
 
@@ -564,7 +569,7 @@ mod tests {
             self.scores_answer.clone().map_or_else(Pending::never, Pending::ready)
         }
 
-        fn has_answered(&self, user: &str) -> Pending<bool> {
+        fn bound_elsewhere(&self, user: &str) -> Pending<bool> {
             self.name_requests.borrow_mut().push(user.into());
             self.name_answer.clone().map_or_else(Pending::never, Pending::ready)
         }
@@ -976,8 +981,8 @@ mod tests {
     }
 
     #[test]
-    fn warns_while_the_name_is_taken() {
-        let backend = FakeBackend::new(None).with_answered(true);
+    fn warns_while_the_name_is_bound_to_another_device() {
+        let backend = FakeBackend::new(None).with_elsewhere(true);
         let mut state = typing("Sam Smith");
         assert!(state.name_warning().is_none());
 
@@ -985,7 +990,11 @@ mod tests {
         state.check_name(&backend, 1.0); // asks
         assert!(state.name_warning().is_none(), "no answer yet");
         state.check_name(&backend, 1.1); // answer in
-        assert!(state.name_warning().is_some_and(|warning| warning.contains("already")));
+        assert!(
+            state
+                .name_warning()
+                .is_some_and(|warning| warning.starts_with("For security reasons"))
+        );
 
         state.last_name = "Smith2".into();
         assert!(state.name_warning().is_none());
@@ -995,7 +1004,7 @@ mod tests {
 
     #[test]
     fn no_warning_for_a_new_name() {
-        let backend = FakeBackend::new(None).with_answered(false);
+        let backend = FakeBackend::new(None).with_elsewhere(false);
         let state = known("Sam Smith", &backend);
         assert!(state.name_warning().is_none());
         assert!(state.error.is_none());
@@ -1059,7 +1068,44 @@ mod tests {
     }
 
     #[test]
-    fn submitting_marks_the_name_answered_and_keeps_the_survey_list() {
+    fn a_name_bound_to_another_device_opens_no_survey() {
+        let backend = FakeBackend::new(None).with_elsewhere(true);
+        let mut state = unlocked("Sam Smith", &backend);
+        assert!(!state.may_start());
+        start(&mut state, SURVEY_ID, &backend);
+        assert!(matches!(state.phase, Phase::Start));
+        assert!(backend.enter_requests.borrow().is_empty());
+        assert_eq!(backend.results_requests.get(), 0, "its answers are not even looked for");
+
+        // Another name may.
+        state.last_name = "Jones".into();
+        look_up(&mut state, &FakeBackend::new(None), 10.0);
+        assert!(state.may_start());
+    }
+
+    #[test]
+    fn no_survey_opens_until_the_name_is_looked_up() {
+        let backend = FakeBackend::new(None).with_name_answer(None);
+        let mut state = typing("Sam Smith");
+        state.pass_phrase = PASS_PHRASE.into();
+        state.apply(Action::SubmitPassPhrase, &backend);
+        state.poll(&backend);
+        look_up(&mut state, &backend, 0.0); // asked, never answered
+        assert!(!state.may_start());
+        start(&mut state, SURVEY_ID, &backend);
+        assert!(matches!(state.phase, Phase::Start));
+    }
+
+    #[test]
+    fn a_failed_lookup_or_a_missing_name_does_not_hold_back_the_surveys() {
+        let failing = FakeBackend::new(None).with_name_answer(Some(Err("Cannot reach the server".into())));
+        assert!(known("Sam Smith", &failing).may_start());
+        // Starting tells what is missing instead.
+        assert!(typing("Sam").may_start());
+    }
+
+    #[test]
+    fn submitting_keeps_the_name_free_on_this_device_and_the_survey_list() {
         let backend = FakeBackend::new(Some(Ok(())));
         let mut state = unlocked("Sam Smith", &backend);
         assert!(state.name_warning().is_none());
@@ -1071,7 +1117,8 @@ mod tests {
         // No flicker: the list stays, no new request is needed.
         assert_eq!(ids(state.open_surveys()), Some(vec![SURVEY_ID, COURSE_ID]));
         assert_eq!(backend.open_requests.borrow().len(), 1);
-        assert!(state.name_warning().is_some(), "the name has answered now");
+        assert!(state.name_warning().is_none(), "the name is bound to this device");
+        assert!(state.may_start());
         state.check_name(&backend, 5.0);
         assert_eq!(backend.name_requests.borrow().len(), 1);
     }

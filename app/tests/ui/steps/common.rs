@@ -202,15 +202,16 @@ fn wait(world: &mut World, seconds: f64) {
     world.wait(seconds);
 }
 
-#[then(expr = "I see the warning that {string} already filled in a survey")]
+#[then(expr = "I see the warning that {string} can only be used on the device it answered from")]
 fn sees_name_warning(world: &mut World, name: String) {
-    let warning = format!("\"{name}\" already filled in a survey");
+    let warning =
+        format!("For security reasons, \"{name}\" can only open surveys on the device it filled in a survey with");
     assert!(world.shows(&warning), "no warning \"{warning}\"");
 }
 
 #[then("I see no name warning")]
 fn sees_no_name_warning(world: &mut World) {
-    assert!(!world.shows("already filled in a survey"), "a name warning is shown");
+    assert!(!world.shows("For security reasons"), "a name warning is shown");
 }
 
 #[then("the server was not asked about any name")]

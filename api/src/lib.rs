@@ -52,9 +52,10 @@ pub fn scores_path(survey_id: u64) -> String {
     format!("/api/surveys/{survey_id}/scores")
 }
 
-/// REST path asking whether `user` already filled in a survey: `GET` returns
-/// a JSON `bool`. It sends the same API key and device id headers as a
-/// submission, and reveals nothing else about the user.
+/// REST path asking whether `user` filled in a survey from another device than
+/// the caller's (a name stays bound to that device): `GET` returns a JSON
+/// `bool`. It sends the same API key and device id headers as a submission,
+/// and reveals nothing else about the user.
 #[must_use]
 pub fn user_path(user: &str) -> String {
     format!(

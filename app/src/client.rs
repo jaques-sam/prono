@@ -19,8 +19,9 @@ pub trait Backend {
     fn results(&self, survey_id: u64) -> Pending<Results>;
     /// The scores of a scored survey, best first.
     fn scores(&self, survey_id: u64) -> Pending<Vec<Score>>;
-    /// Whether `user` (the full name) already filled in a survey.
-    fn has_answered(&self, user: &str) -> Pending<bool>;
+    /// Whether `user` (the full name) filled in a survey from another device,
+    /// the only one it can use.
+    fn bound_elsewhere(&self, user: &str) -> Pending<bool>;
 }
 
 /// The result of a request that may still be in flight. The error is a
@@ -132,7 +133,7 @@ impl Backend for HttpBackend {
         )
     }
 
-    fn has_answered(&self, user: &str) -> Pending<bool> {
+    fn bound_elsewhere(&self, user: &str) -> Pending<bool> {
         let request = ehttp::Request::get(self.url(&prono_api::user_path(user)));
         self.send(self.authorized(request), parse_json)
     }

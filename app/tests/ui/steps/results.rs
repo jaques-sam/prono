@@ -15,6 +15,11 @@ fn answered_here_predicting(world: &mut World, name: String, month: u8, year: u1
     world.session().backend.seed(SURVEY_ID, &name, MY_DEVICE, month, year);
 }
 
+#[given(expr = "{string} already answered from another device")]
+fn answered_elsewhere_early(world: &mut World, name: String) {
+    answered_elsewhere(world, name, 1, 2030);
+}
+
 #[given(expr = "{string} already answered from another device, predicting month {int} of {int}")]
 fn answered_elsewhere(world: &mut World, name: String, month: u8, year: u16) {
     // Every participant has a device of their own.

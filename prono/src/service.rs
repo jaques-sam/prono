@@ -25,7 +25,7 @@ pub async fn submit(repo: &dyn Repo, survey_id: u64, device_id: &str, submission
     check_entry(repo, &survey, &submission.user, submission.pass_phrase.as_deref()).await?;
 
     let user = submission.user.as_str();
-    if repo.device_of(user).await?.is_some_and(|device| device != device_id) {
+    if is_bound_elsewhere(repo, device_id, user).await? {
         return Err(Error::DeviceMismatch);
     }
     if repo.user_of(device_id).await?.is_some_and(|owner| owner != user) {
@@ -112,17 +112,24 @@ async fn opened_by(repo: &dyn Repo, pass_phrase: Option<&str>) -> Result<Vec<u64
         .collect())
 }
 
-/// Whether `user` already filled in a survey, so the app can warn while the
-/// name is typed. Nothing else about the participants leaves the server.
+/// Whether `user` filled in a survey from another device than `device_id`:
+/// a name stays bound to that device, so the app can keep the participant
+/// out of the surveys while the name is typed, instead of the submission
+/// being refused. Nothing else about the participants leaves the server.
 ///
 /// # Errors
 ///
 /// [`Error::Invalid`] for a bad name, [`Error::InvalidDeviceId`], or a
 /// repository error.
-pub async fn has_answered(repo: &dyn Repo, device_id: &str, user: &str) -> Result<bool> {
+pub async fn bound_elsewhere(repo: &dyn Repo, device_id: &str, user: &str) -> Result<bool> {
     check_user_name(user)?;
     check_device_id(device_id)?;
-    Ok(repo.device_of(user).await?.is_some())
+    is_bound_elsewhere(repo, device_id, user).await
+}
+
+/// The rule behind [`Error::DeviceMismatch`], for a checked name and device.
+async fn is_bound_elsewhere(repo: &dyn Repo, device_id: &str, user: &str) -> Result<bool> {
+    Ok(repo.device_of(user).await?.is_some_and(|device| device != device_id))
 }
 
 /// Every participant's answers to survey `survey_id`, for the administrator:
@@ -445,23 +452,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn has_answered_tells_known_names_from_new_ones() {
+    async fn a_name_is_bound_elsewhere_only_on_the_other_devices() {
         let repo = repo().await;
-        assert!(!has_answered(&repo, "dev-1", "alice").await.unwrap());
+        assert!(!bound_elsewhere(&repo, "dev-1", "alice").await.unwrap());
 
         submit(&repo, SURVEY_ID, "dev-1", &submission("alice")).await.unwrap();
-        assert!(has_answered(&repo, "dev-1", "alice").await.unwrap());
-        // Also from another device: the name is taken.
-        assert!(has_answered(&repo, "dev-2", "alice").await.unwrap());
-        assert!(!has_answered(&repo, "dev-2", "bob").await.unwrap());
+        assert!(!bound_elsewhere(&repo, "dev-1", "alice").await.unwrap());
+        assert!(bound_elsewhere(&repo, "dev-2", "alice").await.unwrap());
+        assert!(!bound_elsewhere(&repo, "dev-2", "bob").await.unwrap());
     }
 
     #[tokio::test]
-    async fn has_answered_rejects_bad_input() {
+    async fn bound_elsewhere_rejects_bad_input() {
         let repo = repo().await;
-        let err = has_answered(&repo, "dev-1", " alice").await.unwrap_err();
+        let err = bound_elsewhere(&repo, "dev-1", " alice").await.unwrap_err();
         assert_eq!(err, Error::Invalid(Invalid::UserName));
-        let err = has_answered(&repo, "", "alice").await.unwrap_err();
+        let err = bound_elsewhere(&repo, "", "alice").await.unwrap_err();
         assert_eq!(err, Error::InvalidDeviceId);
     }
 

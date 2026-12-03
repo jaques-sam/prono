@@ -215,10 +215,10 @@ impl Backend for FakeBackend {
         Self::respond(self.results.get(), || Self::now(prono::scores(&self.repo, survey_id)))
     }
 
-    fn has_answered(&self, user: &str) -> Pending<bool> {
+    fn bound_elsewhere(&self, user: &str) -> Pending<bool> {
         self.name_checks.borrow_mut().push(user.to_string());
         Self::respond(self.results.get(), || {
-            Self::now(prono::has_answered(&self.repo, MY_DEVICE, user))
+            Self::now(prono::bound_elsewhere(&self.repo, MY_DEVICE, user))
         })
     }
 }

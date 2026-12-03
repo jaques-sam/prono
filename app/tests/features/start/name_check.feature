@@ -1,26 +1,41 @@
-Feature: Warning about a name that already answered
+Feature: Warning about a name that answered from another device
   As a participant
-  I want to be warned while typing my name if it already filled in a survey
-  So that I notice before I start
+  I want to be warned while typing my name if it filled in a survey on another device
+  So that I know my answers can only be seen there, and nobody else can use my name here
 
   Background:
     Given the Prono app is open
 
-  Scenario: A name that already answered is warned about once typing pauses
+  Scenario: A name that answered from another device is warned about once typing pauses
+    Given "Alice Adams" already answered from another device
+    When I enter the name "Alice Adams"
+    And I wait 1 seconds
+    Then I see the warning that "Alice Adams" can only be used on the device it answered from
+
+  Scenario: A name that answered from this device gets no warning
     Given "Alice Adams" already answered from this device
     When I enter the name "Alice Adams"
     And I wait 1 seconds
-    Then I see the warning that "Alice Adams" already filled in a survey
+    Then I see no name warning
+
+  Scenario: A name that answered from another device cannot open any survey
+    Given "Alice Adams" already answered from another device
+    And I entered the name "Alice Adams"
+    And I wait 1 seconds
+    When I enter the pass phrase "open sesame"
+    And I submit the pass phrase
+    Then I cannot open the Starship survey
+    And I cannot open the quiz survey
 
   Scenario: A fresh name gets no warning
-    Given "Alice Adams" already answered from this device
+    Given "Alice Adams" already answered from another device
     When I enter the name "Bob Brown"
     And I wait 1 seconds
     Then I see no name warning
     And the server was asked only about "Bob Brown"
 
   Scenario: The warning goes away when the name is changed to a fresh one
-    Given "Alice Adams" already answered from this device
+    Given "Alice Adams" already answered from another device
     And I entered the name "Alice Adams"
     And I wait 1 seconds
     When I enter the name "Carol Clark"
@@ -29,7 +44,7 @@ Feature: Warning about a name that already answered
     Then I see no name warning
 
   Scenario: The backend is not asked while the name keeps changing
-    Given "Alice Adams" already answered from this device
+    Given "Alice Adams" already answered from another device
     When I enter the name "A Ng"
     And I wait 0.2 seconds
     And I enter the name "Al Ng"

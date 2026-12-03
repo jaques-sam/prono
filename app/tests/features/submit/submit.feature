@@ -54,13 +54,6 @@ Feature: Submitting answers
     Then I see everyone's answers
     And I cannot change my answers
 
-  Scenario: A name used on another device is restricted
-    Given "Alice Adams" already answered "C" to "What is your background" from another device
-    And I am answering the survey as "Alice Adams"
-    When I submit my answers
-    Then I see the error "This name is registered on another device"
-    And I am answering the survey
-
   Scenario: An unreachable server is reported over the survey
     Given I am answering the survey as "Sam Smith"
     And the server is unreachable

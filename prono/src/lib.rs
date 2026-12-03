@@ -15,5 +15,5 @@ pub use memory::MemoryRepo;
 pub use mysql::MysqlRepo;
 pub use repo::Repo;
 pub use service::{
-    enter, has_answered, open_surveys, results, scores, submit, survey, surveys, upload_survey, visible_results,
+    bound_elsewhere, enter, open_surveys, results, scores, submit, survey, surveys, upload_survey, visible_results,
 };

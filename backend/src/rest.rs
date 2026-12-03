@@ -86,9 +86,9 @@ async fn get_scores(repo: web::Data<dyn Repo>, survey_id: web::Path<u64>) -> Res
     Ok(HttpResponse::Ok().json(scores))
 }
 
-/// What the app may know about the user `name`: whether they already filled
-/// in a survey, as a JSON `bool`, and nothing more. Same API key and device id
-/// as a submission.
+/// What the app may know about the user `name`: whether they filled in a
+/// survey from another device than the caller's, as a JSON `bool`, and nothing
+/// more. Same API key and device id as a submission.
 #[get("/api/users/{name}")]
 async fn get_user(
     repo: web::Data<dyn Repo>,
@@ -96,8 +96,8 @@ async fn get_user(
     req: HttpRequest,
 ) -> Result<HttpResponse, ApiError> {
     let device_id = authorized_device(&req)?;
-    let answered = prono::has_answered(repo.get_ref(), device_id, &name).await?;
-    Ok(HttpResponse::Ok().json(answered))
+    let elsewhere = prono::bound_elsewhere(repo.get_ref(), device_id, &name).await?;
+    Ok(HttpResponse::Ok().json(elsewhere))
 }
 
 /// Checks the API key and returns the id of the calling device.
@@ -329,15 +329,14 @@ mod tests {
     }
 
     #[actix_web::test]
-    async fn user_check_reports_whether_the_name_answered() {
-        let (statuses, body) = run(vec![
-            post(SURVEY_ID, Some("dev-1"), API_KEY, &submission("alice")),
-            get_user("alice", Some("dev-2"), API_KEY),
-        ])
-        .await;
+    async fn user_check_reports_whether_the_name_is_bound_to_another_device() {
+        let answered_from_dev_1 = || post(SURVEY_ID, Some("dev-1"), API_KEY, &submission("alice"));
+        let (statuses, body) = run(vec![answered_from_dev_1(), get_user("alice", Some("dev-2"), API_KEY)]).await;
         assert_eq!(statuses, [StatusCode::OK; 2]);
         assert_eq!(body, "true");
 
+        let (_, body) = run(vec![answered_from_dev_1(), get_user("alice", Some("dev-1"), API_KEY)]).await;
+        assert_eq!(body, "false");
         let (_, body) = run(vec![get_user("alice", Some("dev-2"), API_KEY)]).await;
         assert_eq!(body, "false");
     }
@@ -497,7 +496,7 @@ mod tests {
         let name = "Zoë a/b?";
         let (statuses, body) = run(vec![
             post(SURVEY_ID, Some("dev-1"), API_KEY, &submission(name)),
-            get_user(name, Some("dev-1"), API_KEY),
+            get_user(name, Some("dev-2"), API_KEY),
         ])
         .await;
         assert_eq!(statuses, [StatusCode::OK; 2]);

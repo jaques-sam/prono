@@ -17,6 +17,9 @@ pub trait Backend {
     /// says why not, like a name that is not on the survey's name list.
     fn enter(&self, survey_id: u64, entry: &Entry) -> Pending<()>;
     fn results(&self, survey_id: u64) -> Pending<Results>;
+    /// The answers `entry`'s participant gave to survey `survey_id`, on any
+    /// device: what a survey with private results shows.
+    fn own_results(&self, survey_id: u64, entry: &Entry) -> Pending<Results>;
     /// The scores of a scored survey, best first.
     fn scores(&self, survey_id: u64) -> Pending<Vec<Score>>;
     /// Whether `user` (the full name) filled in a survey from another device,
@@ -124,6 +127,13 @@ impl Backend for HttpBackend {
         // The device id tells the backend whose answers a survey with private results may show.
         let request = ehttp::Request::get(self.url(&prono_api::answers_path(survey_id)));
         self.send(self.authorized(request), parse_json)
+    }
+
+    fn own_results(&self, survey_id: u64, entry: &Entry) -> Pending<Results> {
+        match ehttp::Request::post_json(self.url(&prono_api::own_answers_path(survey_id)), entry) {
+            Ok(request) => self.send(self.authorized(request), parse_json),
+            Err(err) => Pending::ready(Err(err.to_string())),
+        }
     }
 
     fn scores(&self, survey_id: u64) -> Pending<Vec<Score>> {

@@ -200,9 +200,8 @@ fn start(ui: &mut egui::Ui, state: &mut State, warning: Option<&str>) -> Option<
         }
         Some(surveys) => {
             ui.label("Choose a survey:");
-            let may_start = state.may_start();
             for survey in surveys {
-                if ui.add_enabled(may_start, egui::Button::new(&survey.title)).clicked() {
+                if ui.button(&survey.title).clicked() {
                     action = Some(Action::StartSurvey(survey.id));
                 }
             }

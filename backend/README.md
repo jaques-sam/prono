@@ -24,6 +24,9 @@ The prono-backend is a REST API in front of the prono database. Both the web and
 | `POST /api/surveys/{survey_id}/answers` | `{"user": "...", "answers": [["<question id>", <answer>], ...]}` | `200`, or an error |
 | `POST /api/surveys` | `"the pass phrase"`, or `null` for none | The surveys that pass phrase opens, a JSON list in survey id order; `403` with `"Wrong pass phrase"` when it opens none. This is the only way the apps get surveys |
 | `GET /api/surveys/{survey_id}/answers` | | `{"<question id>": [{"user": "...", "answer": <answer>}]}` |
+| `POST /api/surveys/{survey_id}/entry` | `{"user": "...", "pass_phrase": "..."}` | `200` when the name may enter the survey; `403` for a wrong pass phrase, a name that is not on the list, or a name bound to another device that did not fill in this survey (another device only sees the surveys a name filled in) |
+| `POST /api/surveys/{survey_id}/own-answers` | `{"user": "...", "pass_phrase": "..."}` | Like `GET .../answers`, with only that participant's answers, on any device; `403` like `entry` for a wrong pass phrase or a name that is not on the list |
+| `GET /api/users/{name}` | | `true` when the name filled in a survey from another device than the caller's, else `false` |
 
 An `<answer>` is `{"PredictionDate": {"day": null, "month": 3, "year": 2026}}` or `{"Text": "..."}`.
 
@@ -94,8 +97,10 @@ an earlier version count again as soon as the survey says `"name_list": true`. T
 also converts a database and its tables to `utf8mb4`, which the
 emoji in surveys and answers need (`utf8mb3` fails with `Incorrect string value`); this needs a user with `ALTER`
 rights, so run it as root, like `create_db.sh` does.
-Surveys with `"private_results": true` only return the answers of the participant registered on the calling device
-(`GET /api/surveys/{id}/answers` with the API key and device id headers); without them that survey returns no answers.
+Surveys with `"private_results": true` only return the answers of one participant: the one named in
+`POST /api/surveys/{id}/own-answers` with the survey's pass phrase, which the apps use on any device, or the one
+registered on the calling device for `GET /api/surveys/{id}/answers` (with the API key and device id headers, for older
+apps); without them that survey returns no answers.
 Answers are stored as text: `DD/MM/YYYY` for dates (`00` when there is no day), the text itself otherwise.
 
 

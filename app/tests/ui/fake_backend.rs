@@ -211,6 +211,12 @@ impl Backend for FakeBackend {
         })
     }
 
+    fn own_results(&self, survey_id: u64, entry: &Entry) -> Pending<Results> {
+        Self::respond(self.results.get(), || {
+            Self::now(prono::own_results(&self.repo, survey_id, entry))
+        })
+    }
+
     fn scores(&self, survey_id: u64) -> Pending<Vec<Score>> {
         Self::respond(self.results.get(), || Self::now(prono::scores(&self.repo, survey_id)))
     }

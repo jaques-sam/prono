@@ -1,5 +1,5 @@
 use log::{error, info};
-use prono_api::{Entry, Invalid, Results, Score, Submission, Survey, check_user_name};
+use prono_api::{Entry, Invalid, Results, Score, Submission, Survey, check_user_name, same_name};
 
 use crate::{Error, Repo, Result};
 
@@ -41,19 +41,32 @@ pub async fn submit(repo: &dyn Repo, survey_id: u64, device_id: &str, submission
 }
 
 /// Whether a participant may enter survey `survey_id`, so the app can refuse
-/// them before showing the questions.
+/// them before showing the questions. A name bound to another device only
+/// enters the surveys it filled in, to see its answers: it cannot submit
+/// from this device.
 ///
 /// # Errors
 ///
 /// [`Error::Invalid`] for an unknown survey or a bad name,
 /// [`Error::InvalidDeviceId`], [`Error::WrongPassPhrase`],
 /// [`Error::NotListed`] when the survey has a name list that lacks the
-/// participant, or a repository error.
+/// participant, [`Error::DeviceMismatch`] for a survey the name did not fill
+/// in from its own device, or a repository error.
 pub async fn enter(repo: &dyn Repo, survey_id: u64, device_id: &str, entry: &Entry) -> Result<()> {
     let survey = survey(repo, survey_id).await?;
     check_user_name(&entry.user)?;
     check_device_id(device_id)?;
-    check_entry(repo, &survey, &entry.user, entry.pass_phrase.as_deref()).await
+    check_entry(repo, &survey, &entry.user, entry.pass_phrase.as_deref()).await?;
+    // Filled in as the app sees it, so it shows the answers instead of
+    // questions this device could never submit.
+    if is_bound_elsewhere(repo, device_id, &entry.user).await?
+        && survey
+            .answers_of(&answers_of(repo, &survey, &entry.user).await?, &entry.user)
+            .is_none()
+    {
+        return Err(Error::DeviceMismatch);
+    }
+    Ok(())
 }
 
 /// The pass phrase has to open `survey`, and `user` has to be on its name
@@ -133,7 +146,7 @@ async fn is_bound_elsewhere(repo: &dyn Repo, device_id: &str, user: &str) -> Res
 }
 
 /// Every participant's answers to survey `survey_id`, for the administrator:
-/// the participants get [`visible_results`].
+/// the participants get [`visible_results`] or [`own_results`].
 ///
 /// # Errors
 ///
@@ -159,11 +172,41 @@ pub async fn visible_results(repo: &dyn Repo, survey_id: u64, device_id: Option<
             Some(device_id) => repo.user_of(device_id).await?,
             None => None,
         };
-        for answers in results.values_mut() {
-            answers.retain(|answer| own.as_deref() == Some(answer.user.as_str()));
-        }
+        keep_answers_of(&mut results, own.as_deref());
     }
     Ok(results)
+}
+
+/// The answers `entry`'s participant gave to survey `survey_id`, from
+/// whatever device: what a survey with
+/// [`private_results`](Survey::private_results) shows them. Their name and
+/// the survey's pass phrase (and name list) identify them, not the device.
+///
+/// # Errors
+///
+/// [`Error::Invalid`] for an unknown survey or a bad name,
+/// [`Error::WrongPassPhrase`], [`Error::NotListed`] when the survey has a
+/// name list that lacks the participant, or a repository error.
+pub async fn own_results(repo: &dyn Repo, survey_id: u64, entry: &Entry) -> Result<Results> {
+    let survey = survey(repo, survey_id).await?;
+    check_user_name(&entry.user)?;
+    check_entry(repo, &survey, &entry.user, entry.pass_phrase.as_deref()).await?;
+    answers_of(repo, &survey, &entry.user).await
+}
+
+/// The answers `user` gave to `survey`, with every question.
+async fn answers_of(repo: &dyn Repo, survey: &Survey, user: &str) -> Result<Results> {
+    let mut results = collect_results(repo, survey).await?;
+    keep_answers_of(&mut results, Some(user));
+    Ok(results)
+}
+
+/// Leaves only the answers of `user` in `results`, none without a user. Every
+/// question stays, answered or not.
+fn keep_answers_of(results: &mut Results, user: Option<&str>) {
+    for answers in results.values_mut() {
+        answers.retain(|answer| user.is_some_and(|user| same_name(&answer.user, user)));
+    }
 }
 
 /// What each participant got right in survey `survey_id`, best first.
@@ -276,6 +319,13 @@ mod tests {
         Submission::new(user, &survey, &samples::course_answers()).with_pass_phrase(COURSE_PASS_PHRASE)
     }
 
+    fn entry(user: &str, pass_phrase: &str) -> Entry {
+        Entry {
+            user: user.into(),
+            pass_phrase: clean_pass_phrase(pass_phrase),
+        }
+    }
+
     fn ids(surveys: &[Survey]) -> Vec<u64> {
         surveys.iter().map(|survey| survey.id).collect()
     }
@@ -352,6 +402,83 @@ mod tests {
             visible_results(&repo, 999, None).await,
             Err(Error::Invalid(Invalid::UnknownSurvey(999)))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_participant_sees_their_own_answers_from_any_device() {
+        let repo = answered_course().await;
+        let questions = samples::course().questions.len();
+        let own = own_results(&repo, COURSE_ID, &entry("ada lovelace", COURSE_PASS_PHRASE))
+            .await
+            .unwrap();
+        assert_eq!(users(&own), ["Ada Lovelace"]);
+        assert_eq!(own.len(), questions, "every question is there");
+
+        // A listed name that did not answer gets every question, unanswered.
+        repo.allow_user(COURSE_ID, "Cy", "Young").await.unwrap();
+        let none = own_results(&repo, COURSE_ID, &entry("Cy Young", COURSE_PASS_PHRASE))
+            .await
+            .unwrap();
+        assert_eq!(users(&none), Vec::<&str>::new());
+        assert_eq!(none.len(), questions);
+    }
+
+    #[tokio::test]
+    async fn own_results_need_the_pass_phrase_and_the_name_list() {
+        let repo = answered_course().await;
+        for (entry, expected) in [
+            (entry("Ada Lovelace", PASS_PHRASE), Error::WrongPassPhrase),
+            (entry("Ada Lovelace", " "), Error::WrongPassPhrase),
+            (entry("Eve Spy", COURSE_PASS_PHRASE), Error::NotListed),
+            (entry(" Ada", COURSE_PASS_PHRASE), Error::Invalid(Invalid::UserName)),
+        ] {
+            assert_eq!(own_results(&repo, COURSE_ID, &entry).await.unwrap_err(), expected);
+        }
+        assert!(matches!(
+            own_results(&repo, 999, &entry("Ada Lovelace", COURSE_PASS_PHRASE)).await,
+            Err(Error::Invalid(Invalid::UnknownSurvey(999)))
+        ));
+    }
+
+    #[tokio::test]
+    async fn another_device_only_enters_the_surveys_the_name_filled_in() {
+        let repo = repo().await;
+        submit(&repo, SURVEY_ID, "dev-1", &submission("Alice Adams"))
+            .await
+            .unwrap();
+
+        // To see the answers, from any device.
+        for device in ["dev-1", "dev-2"] {
+            enter(&repo, SURVEY_ID, device, &entry("alice adams", PASS_PHRASE))
+                .await
+                .unwrap();
+        }
+        // Not to fill in another survey: only the name's own device can.
+        repo.allow_user(COURSE_ID, "Alice", "Adams").await.unwrap();
+        let alice = entry("Alice Adams", COURSE_PASS_PHRASE);
+        enter(&repo, COURSE_ID, "dev-1", &alice).await.unwrap();
+        assert_eq!(
+            enter(&repo, COURSE_ID, "dev-2", &alice).await.unwrap_err(),
+            Error::DeviceMismatch
+        );
+    }
+
+    #[tokio::test]
+    async fn another_device_does_not_enter_a_survey_filled_in_only_partly() {
+        // E.g. a required question was added afterwards: the app would show
+        // questions that this device can never submit.
+        let repo = repo().await;
+        repo.allow_user(COURSE_ID, "Ada", "Lovelace").await.unwrap();
+        let first = samples::course().questions[0].id;
+        let answer = samples::course_answers()[0].clone();
+        repo.save_answers("Ada Lovelace", "dev-1", &[(first, answer)])
+            .await
+            .unwrap();
+        let ada = entry("Ada Lovelace", COURSE_PASS_PHRASE);
+        assert_eq!(
+            enter(&repo, COURSE_ID, "dev-2", &ada).await.unwrap_err(),
+            Error::DeviceMismatch
+        );
     }
 
     #[tokio::test]
@@ -523,10 +650,6 @@ mod tests {
     async fn only_a_listed_name_enters_a_name_list_survey() {
         let repo = repo().await;
         repo.allow_user(COURSE_ID, "Ada", "Lovelace").await.unwrap();
-        let entry = |user: &str, phrase: &str| Entry {
-            user: user.into(),
-            pass_phrase: clean_pass_phrase(phrase),
-        };
         enter(&repo, COURSE_ID, "dev-1", &entry("ada LOVELACE", COURSE_PASS_PHRASE))
             .await
             .unwrap();

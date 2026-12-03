@@ -13,7 +13,7 @@ pub enum Error {
     #[error("You already answered this survey")]
     AnswerExists,
 
-    #[error("This name is registered on another device")]
+    #[error("For security reasons, this name can only fill in surveys on the device it first answered from")]
     DeviceMismatch,
 
     #[error("This device was already used by another participant")]

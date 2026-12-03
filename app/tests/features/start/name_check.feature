@@ -10,7 +10,7 @@ Feature: Warning about a name that answered from another device
     Given "Alice Adams" already answered from another device
     When I enter the name "Alice Adams"
     And I wait 1 seconds
-    Then I see the warning that "Alice Adams" can only be used on the device it answered from
+    Then I see the warning that "Alice Adams" can only fill in surveys on the device it answered from
 
   Scenario: A name that answered from this device gets no warning
     Given "Alice Adams" already answered from this device
@@ -18,14 +18,16 @@ Feature: Warning about a name that answered from another device
     And I wait 1 seconds
     Then I see no name warning
 
-  Scenario: A name that answered from another device cannot open any survey
+  Scenario: On another device a name only sees the surveys it filled in
     Given "Alice Adams" already answered from another device
     And I entered the name "Alice Adams"
-    And I wait 1 seconds
-    When I enter the pass phrase "open sesame"
-    And I submit the pass phrase
-    Then I cannot open the Starship survey
-    And I cannot open the quiz survey
+    When I start the survey
+    Then I see everyone's answers
+    And I cannot change my answers
+    When I choose another survey
+    And I click the quiz survey
+    Then I see the error "For security reasons, this name can only fill in surveys on the device it first answered from"
+    And I am not answering a survey
 
   Scenario: A fresh name gets no warning
     Given "Alice Adams" already answered from another device

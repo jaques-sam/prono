@@ -38,11 +38,23 @@ pub fn surveys_path() -> &'static str {
 
 /// REST path asking whether a participant may enter a survey: `POST` an
 /// [`Entry`] and get `200`, or `403` with the error message when the pass
-/// phrase is wrong or the survey has a name list without the participant. It
-/// sends the same API key and device id headers as a submission.
+/// phrase is wrong, the survey has a name list without the participant, or
+/// the name is bound to another device and did not fill in this survey (it
+/// may only see the surveys it filled in). It sends the same API key and
+/// device id headers as a submission.
 #[must_use]
 pub fn entry_path(survey_id: u64) -> String {
     format!("/api/surveys/{survey_id}/entry")
+}
+
+/// REST path of a participant's own answers to a survey, from any device:
+/// `POST` an [`Entry`] and get the [`Results`] with only their answers (every
+/// question, answered or not), or `403` like [`entry_path`] for a wrong pass
+/// phrase or a name that is not on the list. It sends the same API key and
+/// device id headers as a submission.
+#[must_use]
+pub fn own_answers_path(survey_id: u64) -> String {
+    format!("/api/surveys/{survey_id}/own-answers")
 }
 
 /// REST path of a scored survey's scores: `GET` returns a JSON list of

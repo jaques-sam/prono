@@ -91,7 +91,7 @@ enum Request {
         pass_phrase: String,
         pending: Pending<Vec<Survey>>,
     },
-    /// Waiting for the backend to let `user` into a survey with a name list.
+    /// Waiting for the backend to let `user` into a survey.
     Entering {
         survey: Survey,
         user: String,
@@ -118,11 +118,17 @@ struct NameCheck {
 
 impl State {
     /// Drops what cannot go on after a restart: the questions being answered
-    /// need the pass phrase to be submitted, and that is never persisted. The
+    /// need the pass phrase to be submitted, and the answers of a survey with
+    /// private results to be seen, and that is never persisted. The
     /// participant enters it again to choose a survey.
     #[must_use]
     pub fn restored(mut self) -> Self {
-        if matches!(self.phase, Phase::Answering { .. }) {
+        let needs_pass_phrase = match &self.phase {
+            Phase::Start => false,
+            Phase::Answering { .. } => true,
+            Phase::Done { survey } => survey.private_results,
+        };
+        if needs_pass_phrase {
             self.phase = Phase::Start;
         }
         self
@@ -232,7 +238,9 @@ impl State {
             && self.error.is_none()
         {
             if self.results.is_none() {
-                self.request = Some(Request::Results(backend.results(survey.id)));
+                let user = self.full_name().unwrap_or_default();
+                let pending = self.fetch_results(survey, user, backend);
+                self.request = Some(Request::Results(pending));
             } else if survey.scored && self.scores.is_none() {
                 self.request = Some(Request::Scores(backend.scores(survey.id)));
             }
@@ -314,24 +322,11 @@ impl State {
         let name = self.full_name().ok()?;
         match &self.name_check.answer {
             Some((asked, Some(true))) if *asked == name => Some(format!(
-                "For security reasons, \"{name}\" can only open surveys on the device it filled in a survey with: \
-                 your answers can only be seen there. If that was not you, please use another name."
+                "For security reasons, \"{name}\" can only fill in surveys on the device it first answered from: \
+                 here you can only see the surveys it filled in. If that was not you, please use another name."
             )),
             _ => None,
         }
-    }
-
-    /// Whether the typed name may open a survey on this device: not while the
-    /// backend is still asked about it, nor when it filled in a survey from
-    /// another device (that one stays the only device it can answer from or
-    /// see its answers on). A name that is not filled in, or a failed lookup,
-    /// does not hold it back: starting reports the former, and the backend
-    /// still refuses a submission from the wrong device.
-    pub fn may_start(&self) -> bool {
-        let Ok(name) = self.full_name() else {
-            return true;
-        };
-        matches!(&self.name_check.answer, Some((asked, elsewhere)) if *asked == name && *elsewhere != Some(true))
     }
 
     /// Asks the backend for the surveys the typed pass phrase opens: nothing
@@ -368,9 +363,6 @@ impl State {
                 return;
             }
         };
-        if !self.may_start() {
-            return;
-        }
         let survey = self
             .open_surveys()
             .and_then(|surveys| surveys.iter().find(|survey| survey.id == survey_id))
@@ -380,34 +372,43 @@ impl State {
             return;
         };
         self.error = None;
-        if survey.name_list {
-            // The name list stays on the backend: it tells whether this
-            // name may enter, before the questions are shown.
-            let pass_phrase = self
-                .unlocked
-                .as_ref()
-                .and_then(|u| prono_api::clean_pass_phrase(&u.pass_phrase));
-            let entry = Entry {
-                user: user.clone(),
-                pass_phrase,
-            };
-            self.request = Some(Request::Entering {
-                pending: backend.enter(survey.id, &entry),
-                survey,
-                user,
-            });
+        // The backend tells whether this name may enter, before the questions
+        // are shown: the name list stays on the backend, and so does the
+        // device a name is bound to (another device only sees the surveys
+        // the name filled in).
+        self.request = Some(Request::Entering {
+            pending: backend.enter(survey.id, &self.entry(user.clone())),
+            survey,
+            user,
+        });
+    }
+
+    /// `user`'s [`Entry`], with the pass phrase that opened the surveys.
+    fn entry(&self, user: String) -> Entry {
+        let pass_phrase = self
+            .unlocked
+            .as_ref()
+            .and_then(|u| prono_api::clean_pass_phrase(&u.pass_phrase));
+        Entry { user, pass_phrase }
+    }
+
+    /// The results `survey` shows to `user`: everyone's answers, or only
+    /// their own for a survey with private results, found by name and pass
+    /// phrase, so on any device.
+    fn fetch_results(&self, survey: &Survey, user: String, backend: &impl Backend) -> Pending<Results> {
+        if survey.private_results {
+            backend.own_results(survey.id, &self.entry(user))
         } else {
-            self.open(survey, user, backend);
+            backend.results(survey.id)
         }
     }
 
     /// Shows the questions of `survey` to `user`.
     fn open(&mut self, survey: Survey, user: String, backend: &impl Backend) {
-        // Everyone's answers are public, so a returning participant's are
-        // found among them: no endpoint of their own is needed.
+        // A returning participant's answers are found among the results.
         self.earlier = Some(Earlier {
+            results: self.fetch_results(&survey, user.clone(), backend),
             user,
-            results: backend.results(survey.id),
         });
         self.phase = Phase::Answering {
             answers: survey.empty_answers(),
@@ -487,6 +488,10 @@ mod tests {
         name_requests: RefCell<Vec<String>>,
         /// What `results` returns, or never answers if `None`.
         results_answer: Option<Result<Results, String>>,
+        /// What `own_results` returns, or never answers if `None`.
+        own_answer: Option<Result<Results, String>>,
+        /// The survey and the entry of each request for own results, in order.
+        own_requests: RefCell<Vec<(u64, Entry)>>,
     }
 
     /// The sample surveys with the given ids.
@@ -509,6 +514,8 @@ mod tests {
                 name_answer: Some(Ok(false)),
                 name_requests: RefCell::default(),
                 results_answer: Some(Ok(Results::new())),
+                own_answer: Some(Ok(Results::new())),
+                own_requests: RefCell::default(),
             }
         }
 
@@ -524,6 +531,11 @@ mod tests {
 
         fn with_results(mut self, answer: Option<Result<Results, String>>) -> Self {
             self.results_answer = answer;
+            self
+        }
+
+        fn with_own_results(mut self, answer: Option<Result<Results, String>>) -> Self {
+            self.own_answer = answer;
             self
         }
 
@@ -562,6 +574,11 @@ mod tests {
         fn results(&self, _survey_id: u64) -> Pending<Results> {
             self.results_requests.set(self.results_requests.get() + 1);
             self.results_answer.clone().map_or_else(Pending::never, Pending::ready)
+        }
+
+        fn own_results(&self, survey_id: u64, entry: &Entry) -> Pending<Results> {
+            self.own_requests.borrow_mut().push((survey_id, entry.clone()));
+            self.own_answer.clone().map_or_else(Pending::never, Pending::ready)
         }
 
         fn scores(&self, _survey_id: u64) -> Pending<Vec<Score>> {
@@ -610,8 +627,11 @@ mod tests {
         state
     }
 
+    /// Starts survey `survey_id`, and enters it once the backend lets the
+    /// name in.
     fn start(state: &mut State, survey_id: u64, backend: &FakeBackend) {
         state.apply(Action::StartSurvey(survey_id), backend);
+        state.poll(backend);
     }
 
     fn answering(name: &str) -> State {
@@ -764,7 +784,7 @@ mod tests {
     fn a_survey_with_a_name_list_is_entered_once_the_backend_lets_the_name_in() {
         let backend = FakeBackend::new(None);
         let mut state = unlocked("Sam Smith", &backend);
-        start(&mut state, COURSE_ID, &backend);
+        state.apply(Action::StartSurvey(COURSE_ID), &backend);
         assert!(matches!(state.phase, Phase::Start), "not before the backend said so");
         assert!(state.is_busy());
         assert_eq!(backend.results_requests.get(), 0);
@@ -793,12 +813,78 @@ mod tests {
     }
 
     #[test]
-    fn a_survey_without_a_name_list_is_entered_without_asking() {
+    fn also_a_survey_without_a_name_list_waits_for_the_backend_to_let_the_name_in() {
+        // It may still refuse a name bound to another device.
         let backend = FakeBackend::new(None).with_enter_answer(None);
         let mut state = unlocked("Sam Smith", &backend);
         start(&mut state, SURVEY_ID, &backend);
-        assert!(matches!(state.phase, Phase::Answering { .. }));
-        assert!(backend.enter_requests.borrow().is_empty());
+        assert!(matches!(state.phase, Phase::Start));
+        assert!(state.is_busy());
+        assert_eq!(backend.enter_requests.borrow()[0].0, SURVEY_ID);
+    }
+
+    #[test]
+    fn a_name_bound_to_another_device_does_not_enter_a_survey_it_did_not_fill_in() {
+        let refused = "For security reasons, this name can only fill in surveys on the device it first answered from";
+        let backend = FakeBackend::new(None).with_enter_answer(Some(Err(refused.into())));
+        let mut state = unlocked("Sam Smith", &backend);
+        start(&mut state, SURVEY_ID, &backend);
+        assert!(matches!(state.phase, Phase::Start));
+        assert_eq!(state.error.as_deref(), Some(refused));
+    }
+
+    #[test]
+    fn a_private_survey_finds_my_own_answers_by_name_and_pass_phrase() {
+        let survey = sample(COURSE_ID);
+        let mine = |user: &str| -> Results {
+            survey
+                .questions
+                .iter()
+                .zip(samples::course_answers())
+                .map(|(question, answer)| {
+                    (
+                        question.id,
+                        vec![UserAnswer {
+                            user: user.into(),
+                            answer,
+                        }],
+                    )
+                })
+                .collect()
+        };
+        let backend = FakeBackend::new(None).with_own_results(Some(Ok(mine("Sam Smith"))));
+        let mut state = unlocked("sam smith", &backend);
+        start(&mut state, COURSE_ID, &backend);
+        state.poll(&backend);
+
+        assert!(matches!(state.phase, Phase::Done { .. }), "my answers are shown");
+        assert_eq!(state.results, Some(mine("Sam Smith")));
+        let entry = Entry {
+            user: "sam smith".into(),
+            pass_phrase: Some(PASS_PHRASE.into()),
+        };
+        assert_eq!(*backend.own_requests.borrow(), [(COURSE_ID, entry)]);
+        assert_eq!(backend.results_requests.get(), 0, "not everyone's results");
+    }
+
+    #[test]
+    fn a_private_survey_fetches_my_own_answers_after_submitting() {
+        let backend = FakeBackend::new(Some(Ok(())));
+        let mut state = unlocked("Sam Smith", &backend);
+        start(&mut state, COURSE_ID, &backend);
+        if let Phase::Answering { answers, .. } = &mut state.phase {
+            *answers = samples::course_answers();
+        }
+        state.apply(Action::Submit, &backend);
+        state.poll(&backend); // submitted
+        state.poll(&backend); // results fetched
+        assert!(matches!(state.phase, Phase::Done { .. }));
+        assert_eq!(
+            backend.own_requests.borrow().len(),
+            2,
+            "on opening, and after submitting"
+        );
+        assert_eq!(backend.results_requests.get(), 0);
     }
 
     #[test]
@@ -925,6 +1011,15 @@ mod tests {
             ..State::default()
         };
         assert!(matches!(done.restored().phase, Phase::Done { .. }));
+
+        // Seeing my own answers of a private survey takes the pass phrase.
+        let private = State {
+            phase: Phase::Done {
+                survey: sample(COURSE_ID),
+            },
+            ..State::default()
+        };
+        assert!(matches!(private.restored().phase, Phase::Start));
     }
 
     #[test]
@@ -1068,43 +1163,6 @@ mod tests {
     }
 
     #[test]
-    fn a_name_bound_to_another_device_opens_no_survey() {
-        let backend = FakeBackend::new(None).with_elsewhere(true);
-        let mut state = unlocked("Sam Smith", &backend);
-        assert!(!state.may_start());
-        start(&mut state, SURVEY_ID, &backend);
-        assert!(matches!(state.phase, Phase::Start));
-        assert!(backend.enter_requests.borrow().is_empty());
-        assert_eq!(backend.results_requests.get(), 0, "its answers are not even looked for");
-
-        // Another name may.
-        state.last_name = "Jones".into();
-        look_up(&mut state, &FakeBackend::new(None), 10.0);
-        assert!(state.may_start());
-    }
-
-    #[test]
-    fn no_survey_opens_until_the_name_is_looked_up() {
-        let backend = FakeBackend::new(None).with_name_answer(None);
-        let mut state = typing("Sam Smith");
-        state.pass_phrase = PASS_PHRASE.into();
-        state.apply(Action::SubmitPassPhrase, &backend);
-        state.poll(&backend);
-        look_up(&mut state, &backend, 0.0); // asked, never answered
-        assert!(!state.may_start());
-        start(&mut state, SURVEY_ID, &backend);
-        assert!(matches!(state.phase, Phase::Start));
-    }
-
-    #[test]
-    fn a_failed_lookup_or_a_missing_name_does_not_hold_back_the_surveys() {
-        let failing = FakeBackend::new(None).with_name_answer(Some(Err("Cannot reach the server".into())));
-        assert!(known("Sam Smith", &failing).may_start());
-        // Starting tells what is missing instead.
-        assert!(typing("Sam").may_start());
-    }
-
-    #[test]
     fn submitting_keeps_the_name_free_on_this_device_and_the_survey_list() {
         let backend = FakeBackend::new(Some(Ok(())));
         let mut state = unlocked("Sam Smith", &backend);
@@ -1118,7 +1176,6 @@ mod tests {
         assert_eq!(ids(state.open_surveys()), Some(vec![SURVEY_ID, COURSE_ID]));
         assert_eq!(backend.open_requests.borrow().len(), 1);
         assert!(state.name_warning().is_none(), "the name is bound to this device");
-        assert!(state.may_start());
         state.check_name(&backend, 5.0);
         assert_eq!(backend.name_requests.borrow().len(), 1);
     }
@@ -1239,7 +1296,9 @@ mod tests {
 
     #[test]
     fn changing_the_name_goes_back_to_the_start() {
-        let backend = FakeBackend::new(Some(Err("This name is registered on another device".into())));
+        let backend = FakeBackend::new(Some(Err(
+            "For security reasons, this name can only fill in surveys on the device it first answered from".into(),
+        )));
         let mut state = answering("Sam Smith");
         state.apply(Action::Submit, &backend);
         state.poll(&backend);

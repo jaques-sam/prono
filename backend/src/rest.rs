@@ -5,7 +5,8 @@ use prono::{Error, Repo};
 use prono_api::{API_KEY, DEVICE_ID_HEADER, Entry, Submission};
 
 /// Registers the REST endpoints; their paths are [`prono_api::answers_path`],
-/// [`prono_api::surveys_path`], [`prono_api::entry_path`], [`prono_api::scores_path`] and
+/// [`prono_api::surveys_path`], [`prono_api::entry_path`],
+/// [`prono_api::own_answers_path`], [`prono_api::scores_path`] and
 /// [`prono_api::user_path`].
 pub fn routes(config: &mut web::ServiceConfig) {
     // A body or path that does not parse is a rejected request like any other: logged, and answered like one.
@@ -17,6 +18,7 @@ pub fn routes(config: &mut web::ServiceConfig) {
         .service(submit_answers)
         .service(open_surveys)
         .service(enter_survey)
+        .service(get_own_answers)
         .service(get_answers)
         .service(get_scores)
         .service(get_user);
@@ -61,6 +63,21 @@ async fn enter_survey(
     let device_id = authorized_device(&req)?;
     prono::enter(repo.get_ref(), *survey_id, device_id, &entry).await?;
     Ok(HttpResponse::Ok().finish())
+}
+
+/// The participant's own [`prono_api::Results`] of a survey, from whatever
+/// device: their name and the survey's pass phrase identify them. Same API key
+/// and device id as a submission.
+#[post("/api/surveys/{survey_id}/own-answers")]
+async fn get_own_answers(
+    repo: web::Data<dyn Repo>,
+    survey_id: web::Path<u64>,
+    entry: web::Json<Entry>,
+    req: HttpRequest,
+) -> Result<HttpResponse, ApiError> {
+    authorized_device(&req)?;
+    let results = prono::own_results(repo.get_ref(), *survey_id, &entry).await?;
+    Ok(HttpResponse::Ok().json(results))
 }
 
 /// The [`prono_api::Results`] of a survey: everybody's answers, or only the
@@ -385,16 +402,68 @@ mod tests {
         req
     }
 
-    fn enter(survey_id: u64, user: &str, pass_phrase: Option<&str>) -> actix_test::TestRequest {
+    /// `POST`s the [`Entry`] of `user` to `path` from `device_id`.
+    fn post_entry(path: &str, device_id: &str, user: &str, pass_phrase: Option<&str>) -> actix_test::TestRequest {
         let entry = Entry {
             user: user.into(),
             pass_phrase: pass_phrase.map(Into::into),
         };
         actix_test::TestRequest::post()
-            .uri(&prono_api::entry_path(survey_id))
+            .uri(path)
             .insert_header((header::AUTHORIZATION, format!("Bearer {API_KEY}")))
-            .insert_header((DEVICE_ID_HEADER, "dev-1"))
+            .insert_header((DEVICE_ID_HEADER, device_id))
             .set_json(entry)
+    }
+
+    fn enter(survey_id: u64, user: &str, pass_phrase: Option<&str>) -> actix_test::TestRequest {
+        post_entry(&prono_api::entry_path(survey_id), "dev-1", user, pass_phrase)
+    }
+
+    #[actix_web::test]
+    async fn another_device_enters_only_to_see_the_surveys_the_name_filled_in() {
+        let alice = || post(SURVEY_ID, Some("dev-1"), API_KEY, &submission("Ada Lovelace"));
+        let from_dev_2 = |survey_id, pass_phrase| {
+            post_entry(
+                &prono_api::entry_path(survey_id),
+                "dev-2",
+                "Ada Lovelace",
+                Some(pass_phrase),
+            )
+        };
+        let (statuses, _) = run(vec![alice(), from_dev_2(SURVEY_ID, PASS_PHRASE)]).await;
+        assert_eq!(statuses, [StatusCode::OK; 2]);
+
+        let (statuses, body) = run(vec![alice(), from_dev_2(COURSE_ID, COURSE_PASS_PHRASE)]).await;
+        assert_eq!(statuses, [StatusCode::OK, StatusCode::FORBIDDEN]);
+        assert!(body.starts_with("\"For security reasons"), "{body}");
+    }
+
+    #[actix_web::test]
+    async fn a_participant_gets_their_own_answers_on_any_device() {
+        let survey = samples::course();
+        let submission =
+            Submission::new("Ada Lovelace", &survey, &samples::course_answers()).with_pass_phrase(COURSE_PASS_PHRASE);
+        let ada = || post(COURSE_ID, Some("dev-1"), API_KEY, &submission);
+        let own = |pass_phrase| {
+            post_entry(
+                &prono_api::own_answers_path(COURSE_ID),
+                "dev-2",
+                "ada lovelace",
+                Some(pass_phrase),
+            )
+        };
+
+        let (statuses, body) = run(vec![ada(), own(COURSE_PASS_PHRASE)]).await;
+        assert_eq!(statuses, [StatusCode::OK; 2]);
+        assert_eq!(users_in(&body), ["Ada Lovelace"]);
+
+        let (statuses, body) = run(vec![ada(), own(PASS_PHRASE)]).await;
+        assert_eq!(statuses[1], StatusCode::FORBIDDEN);
+        assert_eq!(body, "\"Wrong pass phrase\"");
+
+        let wrong_key = own(COURSE_PASS_PHRASE).insert_header((header::AUTHORIZATION, "Bearer wrong key"));
+        let (statuses, _) = run(vec![ada(), wrong_key]).await;
+        assert_eq!(statuses[1], StatusCode::UNAUTHORIZED);
     }
 
     #[actix_web::test]

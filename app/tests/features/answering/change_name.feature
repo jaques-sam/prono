@@ -18,8 +18,10 @@ Feature: Changing my name
     And I wait 1 seconds
     And I entered the pass phrase "open sesame"
     And I submitted the pass phrase
-    Then I cannot open the Starship survey
-    When I enter the name "Alice Baker"
+    When I click the quiz survey
+    Then I see the error "For security reasons, this name can only fill in surveys on the device it first answered from"
+    When I dismiss the error
+    And I enter the name "Alice Baker"
     And I start the survey
     And I submit my answers
     Then I see the thanks to "Alice Baker"

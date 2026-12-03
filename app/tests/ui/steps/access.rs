@@ -68,12 +68,6 @@ fn not_offered(world: &mut World, survey: String) {
     assert!(!world.has_button(&title(&survey)), "the {survey} survey is offered");
 }
 
-#[then(expr = "I cannot open the {word} survey")]
-fn cannot_open(world: &mut World, survey: String) {
-    let title = title(&survey);
-    assert!(world.button_is_disabled(&title), "\"{title}\" can be opened");
-}
-
 #[then("I am offered no surveys")]
 fn offered_nothing(world: &mut World) {
     for title in [SURVEY.to_string(), course().title, QUIZ_TITLE.to_string()] {

@@ -202,10 +202,10 @@ fn wait(world: &mut World, seconds: f64) {
     world.wait(seconds);
 }
 
-#[then(expr = "I see the warning that {string} can only be used on the device it answered from")]
+#[then(expr = "I see the warning that {string} can only fill in surveys on the device it answered from")]
 fn sees_name_warning(world: &mut World, name: String) {
     let warning =
-        format!("For security reasons, \"{name}\" can only open surveys on the device it filled in a survey with");
+        format!("For security reasons, \"{name}\" can only fill in surveys on the device it first answered from");
     assert!(world.shows(&warning), "no warning \"{warning}\"");
 }
 

@@ -25,7 +25,10 @@
 //! pass phrase, which is set with `prono-cli surveys pass-phrase` and lives in
 //! the backend's database, never in the definition. `name_list` is optional (`false`):
 //! when `true`, only the names on the survey's list (`prono-cli surveys names`) may answer it,
-//! on top of the pass phrase, which is always needed. `private_results` is optional (`false`):
+//! on top of the pass phrase, which is always needed. `personal_pass_phrases` is optional (`false`), and only for a
+//! survey with a name list: when `true`, every name on the list opens the survey with a pass phrase of its own
+//! (generated when the name is put on the list) instead of the survey's shared one, so nobody can pose as
+//! somebody else. `private_results` is optional (`false`):
 //! when `true`, the results show each participant only their own answers, not
 //! everybody's (not for a scored survey). `possible_answers` is for `poll` questions only, and so is `other_label`:
 //! the name of the free answer, "Other" when left out. `answer_optional` (`false`) is for `text` and
@@ -50,6 +53,8 @@ struct SurveyFile {
     link: Option<String>,
     #[serde(default)]
     name_list: bool,
+    #[serde(default)]
+    personal_pass_phrases: bool,
     #[serde(default)]
     private_results: bool,
     questions: Vec<QuestionFile>,
@@ -233,6 +238,11 @@ impl Survey {
                 "a scored survey needs a correct_answer for every question",
             ));
         }
+        if file.personal_pass_phrases && !file.name_list {
+            return Err(serde_json::Error::custom(
+                "personal_pass_phrases belong to the names on a list, so they need a name_list",
+            ));
+        }
         if file.private_results && with_answer != 0 {
             return Err(serde_json::Error::custom(
                 "a scored survey ranks everybody, so its results cannot be private_results",
@@ -244,6 +254,7 @@ impl Survey {
             description: file.description,
             link: file.link,
             name_list: file.name_list,
+            personal_pass_phrases: file.personal_pass_phrases,
             private_results: file.private_results,
             scored: with_answer != 0,
             questions,
@@ -272,6 +283,7 @@ mod tests {
         assert_eq!(samples::starship().questions.len(), 4);
         assert_eq!(samples::course().questions.len(), 4);
         assert_ne!(samples::starship().id, samples::course().id);
+        assert!(samples::personal().personal_pass_phrases);
     }
 
     #[test]
@@ -350,6 +362,24 @@ mod tests {
         }
         assert!(samples::course().name_list);
         assert!(!samples::starship().name_list);
+    }
+
+    #[test]
+    fn personal_pass_phrases_need_a_name_list() {
+        let with = |keys: &str| {
+            Survey::from_json(&format!(
+                r#"{{"survey_id": 1, "title": "T", "description": "", {keys} "questions": []}}"#
+            ))
+        };
+        assert!(!with(r#""name_list": true,"#).unwrap().personal_pass_phrases);
+        let personal = r#""name_list": true, "personal_pass_phrases": true,"#;
+        assert!(with(personal).unwrap().personal_pass_phrases);
+        assert!(with(r#""personal_pass_phrases": true,"#).is_err());
+        assert!(with(r#""name_list": true, "personal_pass_phrases": "yes","#).is_err());
+        assert!(
+            !samples::course().personal_pass_phrases,
+            "the course keeps its shared pass phrase"
+        );
     }
 
     #[test]

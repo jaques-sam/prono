@@ -83,6 +83,11 @@ cargo run --bin prono-cli -- surveys upload my_survey.json
   `prono-cli surveys names allow <survey id> <first name> <last name>` (names are matched ignoring case). A name that
   is not on the list is refused as soon as it clicks the survey, so it never sees the questions (and again when
   answers are submitted).
+- `personal_pass_phrases` is optional (default `false`), and only for a survey with a name list. Every name put on a
+  list gets a pass phrase of its own, like `k7mq-x4pt-9vhe` (`surveys names allow` tells it, `surveys names show`
+  lists them); with `"personal_pass_phrases": true` the survey is opened with that one instead of the shared pass
+  phrase, and only together with that name. So nobody can answer, or see private results, in somebody else's name.
+  Case does not matter when it is typed.
 - `private_results` is optional (default `false`). With `"private_results": true` the results screen shows a
   participant only their own answers, not everybody's. The backend enforces it: the app asks for them with the
   participant's name and the survey's pass phrase (and name list), so they can be seen on any device, and the

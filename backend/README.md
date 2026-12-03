@@ -93,7 +93,9 @@ database, **before** the new backend starts: it is idempotent, and it strips the
 were uploaded with (a definition may not have it any more). The `SurveyAllowedUser` table holds the name lists of the
 surveys with `"name_list": true` (set with `prono-cli surveys names`): besides the pass phrase, a submission is only
 accepted from a listed name, else `403` with `"You are not on the list for this survey"`. Names left in that table by
-an earlier version count again as soon as the survey says `"name_list": true`. The script
+an earlier version count again as soon as the survey says `"name_list": true`. Its `pass_phrase` column holds every
+listed name's personal pass phrase, which a survey with `"personal_pass_phrases": true` asks for instead of the shared
+one (`403` with `"Wrong pass phrase"` for a pass phrase that is not that name's own). The script
 also converts a database and its tables to `utf8mb4`, which the
 emoji in surveys and answers need (`utf8mb3` fails with `Incorrect string value`); this needs a user with `ALTER`
 rights, so run it as root, like `create_db.sh` does.

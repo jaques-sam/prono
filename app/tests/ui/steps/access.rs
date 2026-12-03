@@ -2,16 +2,20 @@ use cucumber::{given, then, when};
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable as _;
 
+use prono_api::samples;
+
 use crate::fake_backend::{PASS_PHRASE, QUIZ_TITLE};
 use crate::steps::common::{SURVEY, SURVEY_ID, course};
 use crate::world::World;
 
-/// The title of the survey a step names: `Starship`, `course` or `quiz`.
+/// The title of the survey a step names: `Starship`, `course`, `quiz` or
+/// `personal` (the survey with personal pass phrases).
 fn title(survey: &str) -> String {
     match survey {
         "Starship" => SURVEY.to_string(),
         "course" => course().title,
         "quiz" => QUIZ_TITLE.to_string(),
+        "personal" => samples::personal().title,
         other => panic!("unknown survey \"{other}\""),
     }
 }
@@ -30,6 +34,23 @@ fn pass_phrase_changed(world: &mut World) {
         .session()
         .backend
         .change_pass_phrase(SURVEY_ID, &format!("not {PASS_PHRASE} any more"));
+}
+
+#[given(expr = "{string} and {string} are on the list of the personal survey")]
+fn listed_on_personal(world: &mut World, first: String, second: String) {
+    let backend = &world.session().backend;
+    for user in [first, second] {
+        backend.allow(samples::personal().id, &user);
+    }
+}
+
+#[when(expr = "I enter the personal pass phrase of {string}")]
+fn enter_personal_pass_phrase(world: &mut World, user: String) {
+    let pass_phrase = world
+        .session()
+        .backend
+        .personal_pass_phrase(samples::personal().id, &user);
+    world.enter_pass_phrase(&pass_phrase);
 }
 
 #[when(expr = "I click the {word} survey")]

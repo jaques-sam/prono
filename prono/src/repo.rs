@@ -4,6 +4,25 @@ use uuid::Uuid;
 
 use crate::Result;
 
+/// A name on the list of a survey (see [`prono_api::Survey::name_list`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListedName {
+    pub first_name: String,
+    pub last_name: String,
+    /// The pass phrase of its own, for a survey with
+    /// [`personal_pass_phrases`](prono_api::Survey::personal_pass_phrases);
+    /// `None` for a name listed before there were any.
+    pub pass_phrase: Option<String>,
+}
+
+impl ListedName {
+    /// The participant's [`prono_api::full_name`].
+    #[must_use]
+    pub fn full_name(&self) -> String {
+        prono_api::full_name(&self.first_name, &self.last_name)
+    }
+}
+
 /// Where surveys, participants and their answers are stored.
 ///
 /// A participant is identified by name and bound to the device that first
@@ -35,16 +54,20 @@ pub trait Repo: Send + Sync {
     /// participant's [`prono_api::full_name`] (compared like user names).
     async fn listed_surveys(&self, user: &str) -> Result<Vec<u64>>;
 
-    /// Puts a participant on the name list of survey `survey_id`; a no-op if
-    /// already there.
-    async fn allow_user(&self, survey_id: u64, first_name: &str, last_name: &str) -> Result<()>;
+    /// Puts a participant on the name list of survey `survey_id`, with
+    /// `pass_phrase` as their own. A name already there keeps its pass
+    /// phrase, or gets this one if it had none.
+    async fn allow_user(&self, survey_id: u64, first_name: &str, last_name: &str, pass_phrase: &str) -> Result<()>;
 
     /// Takes a participant off the name list of survey `survey_id`.
     async fn disallow_user(&self, survey_id: u64, first_name: &str, last_name: &str) -> Result<()>;
 
-    /// The `(first name, last name)` pairs on the name list of survey
-    /// `survey_id`.
-    async fn allowed_users(&self, survey_id: u64) -> Result<Vec<(String, String)>>;
+    /// The names on the list of survey `survey_id`, by last and first name.
+    async fn allowed_users(&self, survey_id: u64) -> Result<Vec<ListedName>>;
+
+    /// The ids of the surveys whose name list gives some name the personal
+    /// `pass_phrase`, compared regardless of case (it is typed on phones).
+    async fn listed_by_pass_phrase(&self, pass_phrase: &str) -> Result<Vec<u64>>;
 
     /// The pass phrase of every survey that has one, as `(survey id, pass
     /// phrase)` pairs. Compare them exactly: the database's collation would

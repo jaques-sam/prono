@@ -1,5 +1,6 @@
 use log::{error, info};
-use prono_api::{Entry, Invalid, Results, Score, Submission, Survey, check_user_name, same_name};
+use prono_api::{Entry, Invalid, Results, Score, Submission, Survey, check_name_parts, check_user_name, same_name};
+use uuid::Uuid;
 
 use crate::{Error, Repo, Result};
 
@@ -70,9 +71,21 @@ pub async fn enter(repo: &dyn Repo, survey_id: u64, device_id: &str, entry: &Ent
 }
 
 /// The pass phrase has to open `survey`, and `user` has to be on its name
-/// list if it has one. A wrong pass phrase does not tell whether the name is
-/// listed.
+/// list if it has one. With personal pass phrases, only `user`'s own opens
+/// it. A wrong pass phrase does not tell whether the name is listed.
 async fn check_entry(repo: &dyn Repo, survey: &Survey, user: &str, pass_phrase: Option<&str>) -> Result<()> {
+    if survey.personal_pass_phrases {
+        let own = repo
+            .allowed_users(survey.id)
+            .await?
+            .into_iter()
+            .find(|listed| same_name(&listed.full_name(), user))
+            .and_then(|listed| listed.pass_phrase);
+        return match (own, pass_phrase) {
+            (Some(own), Some(typed)) if same_personal_pass_phrase(&own, typed) => Ok(()),
+            _ => Err(Error::WrongPassPhrase),
+        };
+    }
     if !opened_by(repo, pass_phrase).await?.contains(&survey.id) {
         return Err(Error::WrongPassPhrase);
     }
@@ -84,23 +97,40 @@ async fn check_entry(repo: &dyn Repo, survey: &Survey, user: &str, pass_phrase: 
 
 /// The surveys that `pass_phrase` (see [`prono_api::clean_pass_phrase`])
 /// opens, by id: the only way a participant gets to see a survey. A survey
-/// without a pass phrase, set by nobody yet, stays closed. A survey whose
-/// stored definition cannot be read is logged and left out, so it does not
-/// take the others down with it.
+/// without a pass phrase, set by nobody yet, stays closed; one with
+/// [`personal_pass_phrases`](Survey::personal_pass_phrases) is only opened
+/// by the pass phrase of a name on its list. A survey whose stored
+/// definition cannot be read is logged and left out, so it does not take the
+/// others down with it.
 ///
 /// # Errors
 ///
 /// [`Error::WrongPassPhrase`] if it opens none, or a repository error.
 pub async fn open_surveys(repo: &dyn Repo, pass_phrase: Option<&str>) -> Result<Vec<Survey>> {
-    let mut ids = opened_by(repo, pass_phrase).await?;
+    let shared = opened_by(repo, pass_phrase).await?;
+    let personal = match pass_phrase {
+        Some(pass_phrase) => repo.listed_by_pass_phrase(pass_phrase).await?,
+        None => Vec::new(),
+    };
+    let mut ids: Vec<_> = shared.iter().chain(&personal).copied().collect();
     ids.sort_unstable();
+    ids.dedup();
     let mut open = Vec::new();
     for id in ids {
         let Some(definition) = repo.survey_definition(id).await? else {
             continue;
         };
         match stored(&definition) {
-            Ok(survey) => open.push(survey),
+            Ok(survey) if survey.personal_pass_phrases => {
+                if personal.contains(&id) {
+                    open.push(survey);
+                }
+            }
+            Ok(survey) => {
+                if shared.contains(&id) {
+                    open.push(survey);
+                }
+            }
             Err(err) => error!("survey {id} is left out, {err}"),
         }
     }
@@ -109,6 +139,60 @@ pub async fn open_surveys(repo: &dyn Repo, pass_phrase: Option<&str>) -> Result<
     } else {
         Ok(open)
     }
+}
+
+/// Puts `first_name` `last_name` on the name list of survey `survey_id`, and
+/// returns the pass phrase of their own: a new one, or the one they already
+/// had. Only a survey with
+/// [`personal_pass_phrases`](Survey::personal_pass_phrases) asks for it, but
+/// every name gets one, ready for when it does.
+///
+/// # Errors
+///
+/// [`Error::Invalid`] for a bad name, or a repository error.
+pub async fn allow_user(repo: &dyn Repo, survey_id: u64, first_name: &str, last_name: &str) -> Result<String> {
+    let name = check_name_parts(first_name, last_name)?;
+    repo.allow_user(survey_id, first_name.trim(), last_name.trim(), &new_pass_phrase())
+        .await?;
+    repo.allowed_users(survey_id)
+        .await?
+        .into_iter()
+        .find(|listed| same_name(&listed.full_name(), &name))
+        .and_then(|listed| listed.pass_phrase)
+        .ok_or_else(|| Error::Repository(format!("'{name}' is not on the list of survey {survey_id} after all")))
+}
+
+/// The letters and digits of a personal pass phrase: lowercase, without `l`,
+/// `o`, `0` and `1`, which are easily mistaken for others. 32 of them, 5 bits
+/// each.
+const PASS_PHRASE_ALPHABET: &[u8; 32] = b"abcdefghijkmnpqrstuvwxyz23456789";
+
+/// A random personal pass phrase like `k7mq-x4pt-9vhe`: 12 characters, 60
+/// random bits, easy to read out and to type on a phone.
+fn new_pass_phrase() -> String {
+    // A v4 UUID is random except in bytes 6 and 8: skip both (and 7).
+    let bytes = *Uuid::new_v4().as_bytes();
+    let mut random = [0; 16];
+    random[..6].copy_from_slice(&bytes[..6]);
+    random[6..13].copy_from_slice(&bytes[9..16]);
+    let mut bits = u128::from_le_bytes(random);
+    let mut phrase = String::new();
+    for index in 0..12 {
+        if index > 0 && index % 4 == 0 {
+            phrase.push('-');
+        }
+        // Masked to 5 bits, so the cast cannot truncate.
+        #[allow(clippy::cast_possible_truncation)]
+        phrase.push(char::from(PASS_PHRASE_ALPHABET[(bits & 31) as usize]));
+        bits >>= 5;
+    }
+    phrase
+}
+
+/// Personal pass phrases match regardless of case: phones capitalize the
+/// first letter typed.
+pub(crate) fn same_personal_pass_phrase(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b)
 }
 
 /// The ids of the surveys whose pass phrase is exactly `pass_phrase`.
@@ -335,7 +419,7 @@ mod tests {
     async fn answered_course() -> MemoryRepo {
         let repo = repo().await;
         for (first, last, device) in [("Ada", "Lovelace", "dev-ada"), ("Bob", "Ray", "dev-bob")] {
-            repo.allow_user(COURSE_ID, first, last).await.unwrap();
+            allow_user(&repo, COURSE_ID, first, last).await.unwrap();
             let user = format!("{first} {last}");
             submit(&repo, COURSE_ID, device, &course_submission(&user))
                 .await
@@ -415,7 +499,7 @@ mod tests {
         assert_eq!(own.len(), questions, "every question is there");
 
         // A listed name that did not answer gets every question, unanswered.
-        repo.allow_user(COURSE_ID, "Cy", "Young").await.unwrap();
+        allow_user(&repo, COURSE_ID, "Cy", "Young").await.unwrap();
         let none = own_results(&repo, COURSE_ID, &entry("Cy Young", COURSE_PASS_PHRASE))
             .await
             .unwrap();
@@ -454,7 +538,7 @@ mod tests {
                 .unwrap();
         }
         // Not to fill in another survey: only the name's own device can.
-        repo.allow_user(COURSE_ID, "Alice", "Adams").await.unwrap();
+        allow_user(&repo, COURSE_ID, "Alice", "Adams").await.unwrap();
         let alice = entry("Alice Adams", COURSE_PASS_PHRASE);
         enter(&repo, COURSE_ID, "dev-1", &alice).await.unwrap();
         assert_eq!(
@@ -468,7 +552,7 @@ mod tests {
         // E.g. a required question was added afterwards: the app would show
         // questions that this device can never submit.
         let repo = repo().await;
-        repo.allow_user(COURSE_ID, "Ada", "Lovelace").await.unwrap();
+        allow_user(&repo, COURSE_ID, "Ada", "Lovelace").await.unwrap();
         let first = samples::course().questions[0].id;
         let answer = samples::course_answers()[0].clone();
         repo.save_answers("Ada Lovelace", "dev-1", &[(first, answer)])
@@ -479,6 +563,98 @@ mod tests {
             enter(&repo, COURSE_ID, "dev-2", &ada).await.unwrap_err(),
             Error::DeviceMismatch
         );
+    }
+
+    const PERSONAL_ID: u64 = 6;
+
+    /// The survey with personal pass phrases, listing Ada and Bob, whose pass
+    /// phrases come back in that order. It also got a shared pass phrase,
+    /// which does not count.
+    async fn personal_repo() -> (MemoryRepo, String, String) {
+        let repo = MemoryRepo::with_surveys([samples::PERSONAL_JSON]);
+        repo.set_pass_phrase(PERSONAL_ID, PASS_PHRASE).await.unwrap();
+        let ada = allow_user(&repo, PERSONAL_ID, "Ada", "Lovelace").await.unwrap();
+        let bob = allow_user(&repo, PERSONAL_ID, "Bob", "Ray").await.unwrap();
+        (repo, ada, bob)
+    }
+
+    #[test]
+    fn personal_pass_phrases_are_random_and_easy_to_type() {
+        let phrases: Vec<_> = (0..200).map(|_| new_pass_phrase()).collect();
+        for phrase in &phrases {
+            let groups: Vec<_> = phrase.split('-').collect();
+            assert_eq!(groups.len(), 3, "{phrase}");
+            for group in groups {
+                assert_eq!(group.len(), 4, "{phrase}");
+                assert!(group.bytes().all(|c| PASS_PHRASE_ALPHABET.contains(&c)), "{phrase}");
+            }
+        }
+        let mut unique = phrases.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), phrases.len());
+    }
+
+    #[tokio::test]
+    async fn a_listed_name_keeps_its_personal_pass_phrase() {
+        let (repo, ada, bob) = personal_repo().await;
+        assert_ne!(ada, bob);
+        // Listing the name again, written another way, changes nothing.
+        assert_eq!(allow_user(&repo, PERSONAL_ID, " ada", "LOVELACE ").await.unwrap(), ada);
+        assert_eq!(repo.allowed_users(PERSONAL_ID).await.unwrap().len(), 2);
+        assert_eq!(
+            allow_user(&repo, PERSONAL_ID, "Ada", " ").await.unwrap_err(),
+            Error::Invalid(Invalid::UserName)
+        );
+    }
+
+    #[tokio::test]
+    async fn only_a_personal_pass_phrase_opens_a_survey_with_personal_pass_phrases() {
+        let (repo, ada, _) = personal_repo().await;
+        for typed in [ada.clone(), ada.to_uppercase()] {
+            assert_eq!(ids(&open_surveys(&repo, Some(&typed)).await.unwrap()), [PERSONAL_ID]);
+        }
+        for typed in [Some(PASS_PHRASE), Some("abcd-efgh-jkmn"), None] {
+            assert_eq!(open_surveys(&repo, typed).await.unwrap_err(), Error::WrongPassPhrase);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_personal_pass_phrase_only_lets_in_its_own_name() {
+        let (repo, ada, bob) = personal_repo().await;
+        let survey = samples::personal();
+        let answers = [Answer::Poll("Yes".into())];
+        enter(&repo, PERSONAL_ID, "dev-1", &entry("ada lovelace", &ada.to_uppercase()))
+            .await
+            .unwrap();
+        for wrong in [
+            entry("Ada Lovelace", &bob),
+            entry("Ada Lovelace", PASS_PHRASE),
+            entry("Eve Spy", &ada),
+        ] {
+            assert_eq!(
+                enter(&repo, PERSONAL_ID, "dev-1", &wrong).await.unwrap_err(),
+                Error::WrongPassPhrase,
+                "{wrong:?}"
+            );
+            let posing = Submission::new(&wrong.user, &survey, &answers)
+                .with_pass_phrase(wrong.pass_phrase.as_deref().unwrap_or_default());
+            assert_eq!(
+                submit(&repo, PERSONAL_ID, "dev-1", &posing).await.unwrap_err(),
+                Error::WrongPassPhrase
+            );
+            assert_eq!(
+                own_results(&repo, PERSONAL_ID, &wrong).await.unwrap_err(),
+                Error::WrongPassPhrase
+            );
+        }
+
+        let own = Submission::new("Ada Lovelace", &survey, &answers).with_pass_phrase(&ada);
+        submit(&repo, PERSONAL_ID, "dev-1", &own).await.unwrap();
+        let results = own_results(&repo, PERSONAL_ID, &entry("Ada Lovelace", &ada))
+            .await
+            .unwrap();
+        assert_eq!(users(&results), ["Ada Lovelace"]);
     }
 
     #[tokio::test]
@@ -507,7 +683,7 @@ mod tests {
             ("Alice", "Smith", "dev-1", option.as_str()),
             ("Bob", "Jones", "dev-2", "Haskell"),
         ] {
-            repo.allow_user(COURSE_ID, first, last).await.unwrap();
+            allow_user(&repo, COURSE_ID, first, last).await.unwrap();
             let user = format!("{first} {last}");
             let mut answers = samples::course_answers();
             answers[0] = Answer::Poll(vote.into());
@@ -614,7 +790,7 @@ mod tests {
         assert_eq!(err, Error::NotListed);
 
         // The list is the survey's own: being on another one does not count.
-        repo.allow_user(SURVEY_ID, "Ada", "Lovelace").await.unwrap();
+        allow_user(&repo, SURVEY_ID, "Ada", "Lovelace").await.unwrap();
         let err = submit(&repo, COURSE_ID, "dev-1", &attempt("Ada Lovelace"))
             .await
             .unwrap_err();
@@ -622,7 +798,7 @@ mod tests {
 
         // Being listed is not enough: the pass phrase is always needed, and a
         // wrong one does not tell whether the name is listed.
-        repo.allow_user(COURSE_ID, "Ada", "Lovelace").await.unwrap();
+        allow_user(&repo, COURSE_ID, "Ada", "Lovelace").await.unwrap();
         for phrase in [PASS_PHRASE, ""] {
             let wrong = attempt("Ada Lovelace").with_pass_phrase(phrase);
             let err = submit(&repo, COURSE_ID, "dev-1", &wrong).await.unwrap_err();
@@ -649,7 +825,7 @@ mod tests {
     #[tokio::test]
     async fn only_a_listed_name_enters_a_name_list_survey() {
         let repo = repo().await;
-        repo.allow_user(COURSE_ID, "Ada", "Lovelace").await.unwrap();
+        allow_user(&repo, COURSE_ID, "Ada", "Lovelace").await.unwrap();
         enter(&repo, COURSE_ID, "dev-1", &entry("ada LOVELACE", COURSE_PASS_PHRASE))
             .await
             .unwrap();
@@ -677,14 +853,14 @@ mod tests {
     #[tokio::test]
     async fn a_survey_without_a_name_list_takes_any_name() {
         let repo = repo().await;
-        repo.allow_user(COURSE_ID, "Ada", "Lovelace").await.unwrap();
+        allow_user(&repo, COURSE_ID, "Ada", "Lovelace").await.unwrap();
         submit(&repo, SURVEY_ID, "dev-1", &submission("Bob Ray")).await.unwrap();
     }
 
     #[tokio::test]
     async fn names_can_be_taken_off_a_list() {
         let repo = repo().await;
-        repo.allow_user(COURSE_ID, "Ada", "Lovelace").await.unwrap();
+        allow_user(&repo, COURSE_ID, "Ada", "Lovelace").await.unwrap();
         repo.disallow_user(COURSE_ID, "Ada", "Lovelace").await.unwrap();
         let err = submit(&repo, COURSE_ID, "dev-1", &course_submission("Ada Lovelace"))
             .await
@@ -695,7 +871,7 @@ mod tests {
     #[tokio::test]
     async fn every_survey_takes_only_its_own_pass_phrase() {
         let repo = repo().await;
-        repo.allow_user(COURSE_ID, "Ada", "Lovelace").await.unwrap();
+        allow_user(&repo, COURSE_ID, "Ada", "Lovelace").await.unwrap();
         let course = Submission::new("Ada Lovelace", &samples::course(), &samples::course_answers());
         // The phrase of another survey does not open this one.
         let err = submit(&repo, COURSE_ID, "dev-1", &course.clone().with_pass_phrase(PASS_PHRASE))

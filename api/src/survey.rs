@@ -14,6 +14,9 @@ pub const MAX_TEXT_ANSWER_LEN: usize = 1000;
 
 /// A questionnaire, uploaded to the backend as a JSON definition (see
 /// [`Survey::from_json`]) and sent from there to the app.
+// The flags are the definition's options, and the app reads them as such
+// from the JSON: an enum would change what older apps receive.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Survey {
     pub id: u64,
@@ -27,6 +30,11 @@ pub struct Survey {
     /// never leaves the backend.
     #[serde(default)]
     pub name_list: bool,
+    /// Whether every name on the [`name_list`](Survey::name_list) opens the
+    /// survey with a pass phrase of its own instead of the survey's shared
+    /// one: the pass phrase proves who the participant is.
+    #[serde(default)]
+    pub personal_pass_phrases: bool,
     /// Whether the results only show a participant their own answers, instead
     /// of everybody's. Never for a [`scored`](Survey::scored) survey, whose
     /// scores rank everybody.
@@ -461,6 +469,7 @@ mod tests {
             description: "Test".into(),
             link: None,
             name_list: false,
+            personal_pass_phrases: false,
             private_results: false,
             scored: false,
             questions: vec![

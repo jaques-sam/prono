@@ -136,21 +136,18 @@ async fn name_list_action(repo: &dyn Repo, prompt: &mut impl Prompt) -> Option<N
                     return None;
                 }
             };
-            let labels: Vec<String> = names
-                .iter()
-                .map(|(first_name, last_name)| prono_api::full_name(first_name, last_name))
-                .collect();
+            let labels: Vec<String> = names.iter().map(prono::ListedName::full_name).collect();
             let index = pick_index(
                 prompt,
                 "Remove which name?",
                 &labels,
                 &format!("Nobody is on the list of survey {survey_id}."),
             )?;
-            let (first_name, last_name) = names.into_iter().nth(index)?;
+            let listed = names.into_iter().nth(index)?;
             Some(NameAction::Disallow {
                 survey_id,
-                first_name,
-                last_name,
+                first_name: listed.first_name,
+                last_name: listed.last_name,
             })
         }
     }
@@ -400,7 +397,7 @@ mod tests {
         let repo = repo();
         let survey = prono::survey(&repo, 2).await.unwrap();
         repo.set_pass_phrase(2, "rust rocks").await.unwrap();
-        repo.allow_user(2, "Ann", "Lee").await.unwrap();
+        prono::allow_user(&repo, 2, "Ann", "Lee").await.unwrap();
         let submission = Submission::new("Ann Lee", &survey, &samples::course_answers()).with_pass_phrase("rust rocks");
         prono::submit(&repo, 2, "dev-1", &submission).await.unwrap();
 
@@ -531,7 +528,7 @@ mod tests {
         )
         .await;
         assert_eq!(script.shown, ["Nobody is on the list of survey 2."]);
-        assert_eq!(repo.allowed_users(2).await.unwrap(), Vec::<(String, String)>::new());
+        assert_eq!(repo.allowed_users(2).await.unwrap(), Vec::<prono::ListedName>::new());
 
         // Starship has no name list, so there is nothing to choose from.
         let repo = MemoryRepo::with_surveys([samples::STARSHIP_JSON]);

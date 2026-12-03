@@ -23,7 +23,9 @@ It has the following functionality:
     (the survey stays closed until it is set; surveys with the same pass phrase are shown together)
   - `surveys names allow|disallow <survey id> <first name> <last name>` and `surveys names show <survey id>`: the
     name list of a survey with `"name_list": true`, stored in `SurveyAllowedUser`; besides the pass phrase, only those
-    names (compared ignoring case) may answer it
+    names (compared ignoring case) may answer it. Every name gets a personal pass phrase when it is put on the list
+    (listing it again keeps it, or gives one to a name listed before there were any); a survey with
+    `"personal_pass_phrases": true` is opened with it instead of the shared pass phrase, and `allow` and `show` tell it
   - `surveys scores <survey id>`: the ranking of a scored survey
   - `surveys answers <survey id> [--user <name>]`: the answers of all participants, or of one (always all of them,
     also for a survey with `"private_results": true`)

@@ -95,7 +95,7 @@ impl FakeBackend {
     }
 
     /// A repository with the sample surveys, the quiz, the feedback and the essay survey, each with its pass
-    /// phrase.
+    /// phrase (one that does not count for the survey with personal pass phrases).
     fn repo() -> MemoryRepo {
         let repo = MemoryRepo::with_surveys([
             samples::STARSHIP_JSON,
@@ -103,6 +103,7 @@ impl FakeBackend {
             QUIZ_JSON,
             FEEDBACK_JSON,
             ESSAY_JSON,
+            samples::PERSONAL_JSON,
         ]);
         for survey in Self::now(prono::surveys(&repo)).expect("the surveys are valid") {
             Self::now(repo.set_pass_phrase(survey.id, pass_phrase_of(survey.id))).expect("setting succeeds");
@@ -119,7 +120,17 @@ impl FakeBackend {
     /// `survey_id`.
     pub fn allow(&self, survey_id: u64, user: &str) {
         let (first, last) = user.split_once(' ').expect("a first and a last name");
-        Self::now(self.repo.allow_user(survey_id, first, last)).expect("listing succeeds");
+        Self::now(prono::allow_user(&self.repo, survey_id, first, last)).expect("listing succeeds");
+    }
+
+    /// The personal pass phrase of `user` ("First Last") on the list of survey `survey_id`.
+    pub fn personal_pass_phrase(&self, survey_id: u64, user: &str) -> String {
+        Self::now(self.repo.allowed_users(survey_id))
+            .expect("the list can be read")
+            .into_iter()
+            .find(|listed| listed.full_name() == user)
+            .and_then(|listed| listed.pass_phrase)
+            .expect("the name is on the list, with a pass phrase")
     }
 
     /// Lets every request fail like an unreachable server.

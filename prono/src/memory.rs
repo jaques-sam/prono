@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use prono_api::{Answer, Question, UserAnswer};
 use uuid::Uuid;
 
-use crate::{Error, Repo, Result};
+use crate::{Error, ListedName, Repo, Result};
 
 /// An in-memory [`Repo`], for tests.
 #[derive(Default)]
@@ -18,8 +18,8 @@ struct State {
     users: Vec<(String, String)>,
     /// `(user, question id, answer)`
     answers: Vec<(String, Uuid, Answer)>,
-    /// `(survey id, first name, last name)`
-    allowed: Vec<(u64, String, String)>,
+    /// `(survey id, listed name)`
+    allowed: Vec<(u64, ListedName)>,
     /// `(survey id, pass phrase)`
     pass_phrases: Vec<(u64, String)>,
     /// `(survey id, definition)`
@@ -117,16 +117,25 @@ impl Repo for MemoryRepo {
             .state()
             .allowed
             .iter()
-            .filter(|(_, first, last)| prono_api::same_name(&prono_api::full_name(first, last), user))
-            .map(|(survey_id, _, _)| *survey_id)
+            .filter(|(_, listed)| prono_api::same_name(&listed.full_name(), user))
+            .map(|(survey_id, _)| *survey_id)
             .collect())
     }
 
-    async fn allow_user(&self, survey_id: u64, first_name: &str, last_name: &str) -> Result<()> {
+    async fn allow_user(&self, survey_id: u64, first_name: &str, last_name: &str, pass_phrase: &str) -> Result<()> {
         let mut state = self.state();
-        let entry = (survey_id, first_name.to_string(), last_name.to_string());
-        if !state.allowed.contains(&entry) {
-            state.allowed.push(entry);
+        match listed_mut(&mut state, survey_id, first_name, last_name) {
+            Some(listed) => {
+                listed.pass_phrase.get_or_insert_with(|| pass_phrase.to_string());
+            }
+            None => state.allowed.push((
+                survey_id,
+                ListedName {
+                    first_name: first_name.to_string(),
+                    last_name: last_name.to_string(),
+                    pass_phrase: Some(pass_phrase.to_string()),
+                },
+            )),
         }
         Ok(())
     }
@@ -134,18 +143,37 @@ impl Repo for MemoryRepo {
     async fn disallow_user(&self, survey_id: u64, first_name: &str, last_name: &str) -> Result<()> {
         self.state()
             .allowed
-            .retain(|(id, first, last)| !(*id == survey_id && first == first_name && last == last_name));
+            .retain(|(id, listed)| !(*id == survey_id && is(listed, first_name, last_name)));
         Ok(())
     }
 
-    async fn allowed_users(&self, survey_id: u64) -> Result<Vec<(String, String)>> {
-        Ok(self
+    async fn allowed_users(&self, survey_id: u64) -> Result<Vec<ListedName>> {
+        let mut names: Vec<_> = self
             .state()
             .allowed
             .iter()
-            .filter(|(id, _, _)| *id == survey_id)
-            .map(|(_, first, last)| (first.clone(), last.clone()))
-            .collect())
+            .filter(|(id, _)| *id == survey_id)
+            .map(|(_, listed)| listed.clone())
+            .collect();
+        names.sort_by(|a, b| (&a.last_name, &a.first_name).cmp(&(&b.last_name, &b.first_name)));
+        Ok(names)
+    }
+
+    async fn listed_by_pass_phrase(&self, pass_phrase: &str) -> Result<Vec<u64>> {
+        let mut ids: Vec<_> = self
+            .state()
+            .allowed
+            .iter()
+            .filter(|(_, listed)| {
+                listed
+                    .pass_phrase
+                    .as_deref()
+                    .is_some_and(|own| crate::service::same_personal_pass_phrase(own, pass_phrase))
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        ids.dedup();
+        Ok(ids)
     }
 
     async fn pass_phrases(&self) -> Result<Vec<(u64, String)>> {
@@ -194,6 +222,25 @@ impl Repo for MemoryRepo {
         state.answers.retain(|(u, _, _)| u != user);
         Ok(())
     }
+}
+
+/// Whether `listed` is the name `first_name` `last_name`: like in the
+/// database, regardless of case.
+fn is(listed: &ListedName, first_name: &str, last_name: &str) -> bool {
+    prono_api::same_name(&listed.first_name, first_name) && prono_api::same_name(&listed.last_name, last_name)
+}
+
+fn listed_mut<'a>(
+    state: &'a mut State,
+    survey_id: u64,
+    first_name: &str,
+    last_name: &str,
+) -> Option<&'a mut ListedName> {
+    state
+        .allowed
+        .iter_mut()
+        .find(|(id, listed)| *id == survey_id && is(listed, first_name, last_name))
+        .map(|(_, listed)| listed)
 }
 
 #[cfg(test)]

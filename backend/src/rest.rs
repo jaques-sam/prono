@@ -216,7 +216,7 @@ mod tests {
         let repo = MemoryRepo::with_surveys([samples::STARSHIP_JSON, samples::COURSE_JSON, QUIZ]);
         repo.set_pass_phrase(SURVEY_ID, PASS_PHRASE).await.unwrap();
         repo.set_pass_phrase(COURSE_ID, COURSE_PASS_PHRASE).await.unwrap();
-        repo.allow_user(COURSE_ID, "Ada", "Lovelace").await.unwrap();
+        prono::allow_user(&repo, COURSE_ID, "Ada", "Lovelace").await.unwrap();
         repo.set_pass_phrase(QUIZ_ID, PASS_PHRASE).await.unwrap();
         let repo: web::Data<dyn Repo> = web::Data::from(Arc::new(repo) as Arc<dyn Repo>);
         let app = actix_test::init_service(App::new().app_data(repo).configure(routes)).await;

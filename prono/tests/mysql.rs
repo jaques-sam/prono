@@ -6,7 +6,7 @@
 //!     cargo test -p prono --test mysql -- --ignored
 //! ```
 
-use prono::{DbConfig, Error, MysqlRepo, Repo};
+use prono::{DbConfig, Error, ListedName, MysqlRepo, Repo};
 use prono_api::{Answer, AnswerKind, Question, UserAnswer};
 use uuid::Uuid;
 
@@ -83,21 +83,34 @@ async fn name_lists_are_stored_and_matched_by_full_name() {
     // A survey id no real survey uses, so runs never touch real lists.
     let survey_id = u64::MAX - 2;
 
-    repo.allow_user(survey_id, "Ada", "Lovelace").await.unwrap();
-    repo.allow_user(survey_id, "Ada", "Lovelace").await.unwrap(); // no error, no duplicate
-    assert_eq!(
-        repo.allowed_users(survey_id).await.unwrap(),
-        [("Ada".to_string(), "Lovelace".to_string())]
+    repo.allow_user(survey_id, "Ada", "Lovelace", "pass-one").await.unwrap();
+    // No error, no duplicate, and the name keeps its pass phrase.
+    repo.allow_user(survey_id, "Ada", "Lovelace", "pass-two").await.unwrap();
+    let ada = ListedName {
+        first_name: "Ada".into(),
+        last_name: "Lovelace".into(),
+        pass_phrase: Some("pass-one".into()),
+    };
+    assert_eq!(repo.allowed_users(survey_id).await.unwrap(), [ada]);
+    assert!(
+        repo.listed_by_pass_phrase("PASS-ONE")
+            .await
+            .unwrap()
+            .contains(&survey_id)
+    );
+    assert!(
+        !repo
+            .listed_by_pass_phrase("pass-two")
+            .await
+            .unwrap()
+            .contains(&survey_id)
     );
     assert_eq!(repo.listed_surveys("Ada Lovelace").await.unwrap(), [survey_id]);
     assert_eq!(repo.listed_surveys("ada lovelace").await.unwrap(), [survey_id]);
     assert_eq!(repo.listed_surveys("Ada Byron").await.unwrap(), Vec::<u64>::new());
 
     repo.disallow_user(survey_id, "Ada", "Lovelace").await.unwrap();
-    assert_eq!(
-        repo.allowed_users(survey_id).await.unwrap(),
-        Vec::<(String, String)>::new()
-    );
+    assert_eq!(repo.allowed_users(survey_id).await.unwrap(), Vec::<ListedName>::new());
 }
 
 #[tokio::test]

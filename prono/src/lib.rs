@@ -13,8 +13,8 @@ pub use config::DbConfig;
 pub use error::{Error, Result};
 pub use memory::MemoryRepo;
 pub use mysql::MysqlRepo;
-pub use repo::Repo;
+pub use repo::{ListedName, Repo};
 pub use service::{
-    bound_elsewhere, enter, open_surveys, own_results, results, scores, submit, survey, surveys, upload_survey,
-    visible_results,
+    allow_user, bound_elsewhere, enter, open_surveys, own_results, results, scores, submit, survey, surveys,
+    upload_survey, visible_results,
 };

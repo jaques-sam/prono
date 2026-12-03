@@ -7,7 +7,7 @@ use sqlx::Row;
 use sqlx::mysql::{MySqlConnectOptions, MySqlPool, MySqlPoolOptions};
 use uuid::Uuid;
 
-use crate::{DbConfig, Error, Repo, Result};
+use crate::{DbConfig, Error, ListedName, Repo, Result};
 
 const DB_NAME: &str = "db_prono";
 
@@ -142,13 +142,17 @@ impl Repo for MysqlRepo {
         )
     }
 
-    async fn allow_user(&self, survey_id: u64, first_name: &str, last_name: &str) -> Result<()> {
-        sqlx::query("INSERT IGNORE INTO SurveyAllowedUser (survey_id, first_name, last_name) VALUES (?, ?, ?)")
-            .bind(survey_id)
-            .bind(first_name)
-            .bind(last_name)
-            .execute(&self.pool)
-            .await?;
+    async fn allow_user(&self, survey_id: u64, first_name: &str, last_name: &str, pass_phrase: &str) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO SurveyAllowedUser (survey_id, first_name, last_name, pass_phrase) VALUES (?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE pass_phrase = COALESCE(pass_phrase, VALUES(pass_phrase))",
+        )
+        .bind(survey_id)
+        .bind(first_name)
+        .bind(last_name)
+        .bind(pass_phrase)
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
@@ -162,13 +166,32 @@ impl Repo for MysqlRepo {
         Ok(())
     }
 
-    async fn allowed_users(&self, survey_id: u64) -> Result<Vec<(String, String)>> {
-        Ok(sqlx::query_as(
-            "SELECT first_name, last_name FROM SurveyAllowedUser WHERE survey_id = ? ORDER BY last_name, first_name",
+    async fn allowed_users(&self, survey_id: u64) -> Result<Vec<ListedName>> {
+        let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+            "SELECT first_name, last_name, pass_phrase FROM SurveyAllowedUser WHERE survey_id = ?
+             ORDER BY last_name, first_name",
         )
         .bind(survey_id)
         .fetch_all(&self.pool)
-        .await?)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(first_name, last_name, pass_phrase)| ListedName {
+                first_name,
+                last_name,
+                pass_phrase,
+            })
+            .collect())
+    }
+
+    async fn listed_by_pass_phrase(&self, pass_phrase: &str) -> Result<Vec<u64>> {
+        // The collation ignores case.
+        Ok(
+            sqlx::query_scalar("SELECT DISTINCT survey_id FROM SurveyAllowedUser WHERE pass_phrase = ?")
+                .bind(pass_phrase)
+                .fetch_all(&self.pool)
+                .await?,
+        )
     }
 
     async fn pass_phrases(&self) -> Result<Vec<(u64, String)>> {

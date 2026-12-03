@@ -8,6 +8,29 @@ pub const STARSHIP_JSON: &str = include_str!("../surveys/spacex_starship.json");
 /// The definition of [`course`].
 pub const COURSE_JSON: &str = include_str!("../surveys/rust_course.json");
 
+/// The definition of [`personal`], only a fixture: not shipped.
+pub const PERSONAL_JSON: &str = r#"{
+    "survey_id": 6,
+    "title": "Team day",
+    "description": "Are you coming to the team day?",
+    "name_list": true,
+    "personal_pass_phrases": true,
+    "private_results": true,
+    "questions": [
+        {"question": "Are you coming?", "answer_type": "poll", "possible_answers": ["Yes", "No"]}
+    ]
+}"#;
+
+/// A survey whose listed names each open it with a pass phrase of their own.
+///
+/// # Panics
+///
+/// Never: the test `the_shipped_surveys_parse` guarantees the definition is valid.
+#[must_use]
+pub fn personal() -> Survey {
+    Survey::from_json(PERSONAL_JSON).expect("the personal survey is valid")
+}
+
 /// The Starship predictions survey.
 ///
 /// # Panics

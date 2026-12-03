@@ -74,11 +74,13 @@ async fn surveys(repo: &dyn Repo, action: SurveyAction) -> Result<String, String
 /// Appended to a survey that nobody can open yet.
 const CLOSED: &str = " [closed: no pass phrase]";
 
-/// The ids of those of `surveys` that have no pass phrase.
+/// The ids of those of `surveys` that have no pass phrase. A survey with
+/// personal pass phrases needs none: the names on its list open it.
 async fn closed_surveys(repo: &dyn Repo, surveys: &[Survey]) -> Result<Vec<u64>, String> {
     let pass_phrases = repo.pass_phrases().await.map_err(|e| e.to_string())?;
     Ok(surveys
         .iter()
+        .filter(|survey| !survey.personal_pass_phrases)
         .map(|survey| survey.id)
         .filter(|id| !pass_phrases.iter().any(|(with, _)| with == id))
         .collect())
@@ -118,12 +120,17 @@ async fn names(repo: &dyn Repo, action: NameAction) -> Result<String, String> {
             first_name,
             last_name,
         } => {
-            require_name_list(repo, survey_id).await?;
+            let survey = require_name_list(repo, survey_id).await?;
             let name = check_name_parts(&first_name, &last_name).map_err(|e| e.to_string())?;
-            repo.allow_user(survey_id, first_name.trim(), last_name.trim())
+            let pass_phrase = prono::allow_user(repo, survey_id, &first_name, &last_name)
                 .await
                 .map_err(|e| e.to_string())?;
-            Ok(format!("'{name}' may answer survey {survey_id}."))
+            let allowed = format!("'{name}' may answer survey {survey_id}.");
+            if survey.personal_pass_phrases {
+                Ok(format!("{allowed} Their personal pass phrase: {pass_phrase}"))
+            } else {
+                Ok(allowed)
+            }
         }
         NameAction::Disallow {
             survey_id,
@@ -138,24 +145,31 @@ async fn names(repo: &dyn Repo, action: NameAction) -> Result<String, String> {
             Ok(format!("'{name}' may no longer answer survey {survey_id}."))
         }
         NameAction::Show { survey_id } => {
-            require_name_list(repo, survey_id).await?;
+            let survey = require_name_list(repo, survey_id).await?;
             let names = repo.allowed_users(survey_id).await.map_err(|e| e.to_string())?;
             if names.is_empty() {
                 return Ok(format!("Nobody is on the list of survey {survey_id}."));
             }
-            Ok(lines(names.iter().map(|(first_name, last_name)| {
-                prono_api::full_name(first_name, last_name)
+            Ok(lines(names.iter().map(|listed| {
+                if !survey.personal_pass_phrases {
+                    return listed.full_name();
+                }
+                match &listed.pass_phrase {
+                    Some(pass_phrase) => format!("{}: {pass_phrase}", listed.full_name()),
+                    // Listed before there were personal pass phrases.
+                    None => format!("{}: no pass phrase yet, add the name again", listed.full_name()),
+                }
             })))
         }
     }
 }
 
-/// Fails unless survey `survey_id` exists and has a name list: a list of a
-/// survey that does not check it would silently do nothing.
-async fn require_name_list(repo: &dyn Repo, survey_id: u64) -> Result<(), String> {
+/// Survey `survey_id`, unless it does not exist or has no name list: a list
+/// of a survey that does not check it would silently do nothing.
+async fn require_name_list(repo: &dyn Repo, survey_id: u64) -> Result<Survey, String> {
     let survey = prono::survey(repo, survey_id).await.map_err(|e| e.to_string())?;
     if survey.name_list {
-        Ok(())
+        Ok(survey)
     } else {
         Err(format!(
             "survey {survey_id} has no name list: add `\"name_list\": true` to its definition and upload it again"
@@ -431,6 +445,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_survey_with_personal_pass_phrases_gives_every_listed_name_its_own() {
+        let repo = MemoryRepo::with_surveys([samples::PERSONAL_JSON]);
+        let message = ok(&repo, allow(6, "Ada", "Lovelace")).await;
+        let (allowed, pass_phrase) = message.split_once(" Their personal pass phrase: ").unwrap();
+        assert_eq!(allowed, "'Ada Lovelace' may answer survey 6.");
+        assert_eq!(pass_phrase.len(), "abcd-efgh-jkmn".len());
+
+        // Listing the name again keeps the pass phrase.
+        assert_eq!(ok(&repo, allow(6, "Ada", "Lovelace")).await, message);
+        let show = names(NameAction::Show { survey_id: 6 });
+        assert_eq!(ok(&repo, show).await, format!("Ada Lovelace: {pass_phrase}"));
+        // It needs no shared pass phrase to be open.
+        assert!(!ok(&repo, survey_action(SurveyAction::List)).await.contains(CLOSED));
+    }
+
+    #[tokio::test]
     async fn the_list_lets_a_name_answer_the_survey() {
         let repo = repo();
         repo.set_pass_phrase(2, "rust rocks").await.unwrap();
@@ -488,7 +518,7 @@ mod tests {
     async fn answered_course(repo: &MemoryRepo, name: &str, device: &str, answers_to_first_two: [&str; 2]) {
         repo.set_pass_phrase(2, "rust rocks").await.unwrap();
         let (first, last) = name.split_once(' ').unwrap();
-        repo.allow_user(2, first, last).await.unwrap();
+        prono::allow_user(repo, 2, first, last).await.unwrap();
         let survey = prono::survey(repo, 2).await.unwrap();
         let mut answers = samples::course_answers();
         for (slot, answer) in answers.iter_mut().zip(answers_to_first_two) {

@@ -116,34 +116,37 @@ async fn name_list_action(repo: &dyn Repo, prompt: &mut impl Prompt) -> Option<N
     match pick(
         prompt,
         "The name list (Esc goes back)",
-        &["Show the names", "Add a name", "Remove a name"],
+        &[
+            "Show the names",
+            "Add a name",
+            "Set the e-mail address of a name",
+            "Remove a name",
+        ],
     )? {
         0 => Some(NameAction::Show { survey_id }),
         1 => {
             let first_name = prompt.text("First name:")?;
             let last_name = prompt.text("Last name:")?;
+            let email = prompt.text("E-mail address (optional):");
             Some(NameAction::Allow {
                 survey_id,
                 first_name,
                 last_name,
+                email,
+            })
+        }
+        2 => {
+            let listed = pick_listed(repo, prompt, survey_id, "E-mail address of which name?").await?;
+            let email = prompt.text("E-mail address (empty removes it):");
+            Some(NameAction::Email {
+                survey_id,
+                first_name: listed.first_name,
+                last_name: listed.last_name,
+                email,
             })
         }
         _ => {
-            let names = match repo.allowed_users(survey_id).await {
-                Ok(names) => names,
-                Err(error) => {
-                    prompt.show(&format!("error: {error}"));
-                    return None;
-                }
-            };
-            let labels: Vec<String> = names.iter().map(prono::ListedName::full_name).collect();
-            let index = pick_index(
-                prompt,
-                "Remove which name?",
-                &labels,
-                &format!("Nobody is on the list of survey {survey_id}."),
-            )?;
-            let listed = names.into_iter().nth(index)?;
+            let listed = pick_listed(repo, prompt, survey_id, "Remove which name?").await?;
             Some(NameAction::Disallow {
                 survey_id,
                 first_name: listed.first_name,
@@ -151,6 +154,30 @@ async fn name_list_action(repo: &dyn Repo, prompt: &mut impl Prompt) -> Option<N
             })
         }
     }
+}
+
+/// Asks which name on the list of survey `survey_id`.
+async fn pick_listed(
+    repo: &dyn Repo,
+    prompt: &mut impl Prompt,
+    survey_id: u64,
+    message: &str,
+) -> Option<prono::ListedName> {
+    let names = match repo.allowed_users(survey_id).await {
+        Ok(names) => names,
+        Err(error) => {
+            prompt.show(&format!("error: {error}"));
+            return None;
+        }
+    };
+    let labels: Vec<String> = names.iter().map(prono::ListedName::full_name).collect();
+    let index = pick_index(
+        prompt,
+        message,
+        &labels,
+        &format!("Nobody is on the list of survey {survey_id}."),
+    )?;
+    names.into_iter().nth(index)
 }
 
 async fn users_menu(repo: &dyn Repo, prompt: &mut impl Prompt) {
@@ -478,6 +505,15 @@ mod tests {
                 Pick("Add"),
                 Type("Ada"),
                 Type("Lovelace"),
+                Type("ada@example.org"),
+                Pick("name list"),
+                Pick("Rust course"),
+                Pick("Show"),
+                Pick("name list"),
+                Pick("Rust course"),
+                Pick("e-mail"),
+                Pick("Ada Lovelace"),
+                Back, // no address: removes it
                 Pick("name list"),
                 Pick("Rust course"),
                 Pick("Show"),
@@ -495,11 +531,21 @@ mod tests {
         .await;
         // Only the surveys that have a name list are offered.
         assert_eq!(script.menus[2], ["2: Rust course (4 questions)"]);
-        assert_eq!(script.menus[3], ["Show the names", "Add a name", "Remove a name"]);
+        assert_eq!(
+            script.menus[3],
+            [
+                "Show the names",
+                "Add a name",
+                "Set the e-mail address of a name",
+                "Remove a name"
+            ]
+        );
         assert_eq!(
             script.shown,
             [
                 "'Ada Lovelace' may answer survey 2.",
+                "Ada Lovelace <ada@example.org>",
+                "'Ada Lovelace' has no e-mail address any more.",
                 "Ada Lovelace",
                 "'Ada Lovelace' may no longer answer survey 2.",
                 "Nobody is on the list of survey 2.",

@@ -162,6 +162,59 @@ pub async fn allow_user(repo: &dyn Repo, survey_id: u64, first_name: &str, last_
         .ok_or_else(|| Error::Repository(format!("'{name}' is not on the list of survey {survey_id} after all")))
 }
 
+/// Sets the e-mail address of `first_name` `last_name` on the name list of
+/// survey `survey_id`, where an invitation can be sent; a blank or missing
+/// one removes it.
+///
+/// # Errors
+///
+/// [`Error::Invalid`] for a bad name, [`Error::InvalidEmail`],
+/// [`Error::NotListed`] when the name is not on the list, or a repository
+/// error.
+pub async fn set_email(
+    repo: &dyn Repo,
+    survey_id: u64,
+    first_name: &str,
+    last_name: &str,
+    email: Option<&str>,
+) -> Result<()> {
+    check_name_parts(first_name, last_name)?;
+    let email = email.map(str::trim).filter(|email| !email.is_empty());
+    if let Some(email) = email {
+        check_email(email)?;
+    }
+    if repo
+        .set_email(survey_id, first_name.trim(), last_name.trim(), email)
+        .await?
+    {
+        Ok(())
+    } else {
+        Err(Error::NotListed)
+    }
+}
+
+/// Longest e-mail address that can be delivered (RFC 5321).
+const MAX_EMAIL_LEN: usize = 254;
+
+/// A plausible address: `local@domain.tld`, without spaces. Whether it
+/// exists only shows when an invitation is sent.
+fn check_email(email: &str) -> Result<()> {
+    let plausible = email.len() <= MAX_EMAIL_LEN
+        && !email.chars().any(|c| c.is_whitespace() || c.is_control())
+        && email.split_once('@').is_some_and(|(local, domain)| {
+            !local.is_empty()
+                && !domain.contains('@')
+                && domain.contains('.')
+                && !domain.starts_with('.')
+                && !domain.ends_with('.')
+        });
+    if plausible {
+        Ok(())
+    } else {
+        Err(Error::InvalidEmail(email.to_string()))
+    }
+}
+
 /// The letters and digits of a personal pass phrase: lowercase, without `l`,
 /// `o`, `0` and `1`, which are easily mistaken for others. 32 of them, 5 bits
 /// each.
@@ -605,6 +658,52 @@ mod tests {
         assert_eq!(
             allow_user(&repo, PERSONAL_ID, "Ada", " ").await.unwrap_err(),
             Error::Invalid(Invalid::UserName)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_listed_name_gets_an_email_address() {
+        async fn email_of(repo: &MemoryRepo) -> Option<String> {
+            let listed = repo.allowed_users(PERSONAL_ID).await.unwrap();
+            listed.into_iter().find(|l| l.first_name == "Ada").unwrap().email
+        }
+        let (repo, ..) = personal_repo().await;
+        set_email(&repo, PERSONAL_ID, "ada", "lovelace", Some(" ada@example.org "))
+            .await
+            .unwrap();
+        assert_eq!(email_of(&repo).await.as_deref(), Some("ada@example.org"));
+        for removed in [None, Some(" ")] {
+            set_email(&repo, PERSONAL_ID, "Ada", "Lovelace", removed).await.unwrap();
+            assert_eq!(email_of(&repo).await, None);
+        }
+
+        for bad in [
+            "ada",
+            "@example.org",
+            "ada@",
+            "ada@example",
+            "a da@example.org",
+            "a@b@c.org",
+            "ada@.org",
+        ] {
+            assert_eq!(
+                set_email(&repo, PERSONAL_ID, "Ada", "Lovelace", Some(bad))
+                    .await
+                    .unwrap_err(),
+                Error::InvalidEmail(bad.into())
+            );
+        }
+        let long = format!("{}@example.org", "a".repeat(MAX_EMAIL_LEN));
+        assert!(
+            set_email(&repo, PERSONAL_ID, "Ada", "Lovelace", Some(&long))
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            set_email(&repo, PERSONAL_ID, "Eve", "Spy", Some("eve@example.org"))
+                .await
+                .unwrap_err(),
+            Error::NotListed
         );
     }
 

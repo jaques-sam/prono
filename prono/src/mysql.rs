@@ -166,9 +166,33 @@ impl Repo for MysqlRepo {
         Ok(())
     }
 
+    async fn set_email(&self, survey_id: u64, first_name: &str, last_name: &str, email: Option<&str>) -> Result<bool> {
+        // The address of a name that is listed already: without `CLIENT_FOUND_ROWS`,
+        // MySQL would not count a row that keeps the same address.
+        let listed: Option<i64> = sqlx::query_scalar(
+            "SELECT 1 FROM SurveyAllowedUser WHERE survey_id = ? AND first_name = ? AND last_name = ?",
+        )
+        .bind(survey_id)
+        .bind(first_name)
+        .bind(last_name)
+        .fetch_optional(&self.pool)
+        .await?;
+        if listed.is_none() {
+            return Ok(false);
+        }
+        sqlx::query("UPDATE SurveyAllowedUser SET email = ? WHERE survey_id = ? AND first_name = ? AND last_name = ?")
+            .bind(email)
+            .bind(survey_id)
+            .bind(first_name)
+            .bind(last_name)
+            .execute(&self.pool)
+            .await?;
+        Ok(true)
+    }
+
     async fn allowed_users(&self, survey_id: u64) -> Result<Vec<ListedName>> {
-        let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
-            "SELECT first_name, last_name, pass_phrase FROM SurveyAllowedUser WHERE survey_id = ?
+        let rows: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT first_name, last_name, pass_phrase, email FROM SurveyAllowedUser WHERE survey_id = ?
              ORDER BY last_name, first_name",
         )
         .bind(survey_id)
@@ -176,10 +200,11 @@ impl Repo for MysqlRepo {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(first_name, last_name, pass_phrase)| ListedName {
+            .map(|(first_name, last_name, pass_phrase, email)| ListedName {
                 first_name,
                 last_name,
                 pass_phrase,
+                email,
             })
             .collect())
     }

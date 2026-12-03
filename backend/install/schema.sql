@@ -42,12 +42,13 @@ CREATE TABLE IF NOT EXISTS SurveyPassPhrase (
 -- only these participants may answer it. Set with `prono-cli surveys names`.
 -- `pass_phrase` is the name's own, generated when it is put on the list: a
 -- survey with `"personal_pass_phrases": true` is opened with it instead of
--- the survey's shared one.
+-- the survey's shared one. `email`, if known, is where an invitation goes.
 CREATE TABLE IF NOT EXISTS SurveyAllowedUser (
     survey_id BIGINT UNSIGNED NOT NULL,
     first_name VARCHAR(255) NOT NULL,
     last_name VARCHAR(255) NOT NULL,
     pass_phrase VARCHAR(255),
+    email VARCHAR(255),
     PRIMARY KEY (survey_id, first_name, last_name),
     INDEX idx_pass_phrase (pass_phrase)
 );
@@ -55,6 +56,7 @@ CREATE TABLE IF NOT EXISTS SurveyAllowedUser (
 -- Columns added since: existing tables get them here.
 ALTER TABLE SurveyAllowedUser ADD COLUMN IF NOT EXISTS pass_phrase VARCHAR(255);
 CREATE INDEX IF NOT EXISTS idx_pass_phrase ON SurveyAllowedUser (pass_phrase);
+ALTER TABLE SurveyAllowedUser ADD COLUMN IF NOT EXISTS email VARCHAR(255);
 
 -- Existing tables keep the character set they were created with: convert them.
 ALTER TABLE Users CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;

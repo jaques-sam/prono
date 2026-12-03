@@ -149,7 +149,9 @@ impl ResponseError for ApiError {
             ApiError::Unauthorized => StatusCode::UNAUTHORIZED,
             ApiError::MissingDeviceId | ApiError::Malformed(_) => StatusCode::BAD_REQUEST,
             ApiError::Prono(err) => match err {
-                Error::Invalid(_) | Error::InvalidDeviceId | Error::InvalidSurvey(_) => StatusCode::BAD_REQUEST,
+                Error::Invalid(_) | Error::InvalidDeviceId | Error::InvalidSurvey(_) | Error::InvalidEmail(_) => {
+                    StatusCode::BAD_REQUEST
+                }
                 Error::DeviceMismatch | Error::DeviceInUse | Error::NotListed | Error::WrongPassPhrase => {
                     StatusCode::FORBIDDEN
                 }

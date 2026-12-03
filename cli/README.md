@@ -26,6 +26,9 @@ It has the following functionality:
     names (compared ignoring case) may answer it. Every name gets a personal pass phrase when it is put on the list
     (listing it again keeps it, or gives one to a name listed before there were any); a survey with
     `"personal_pass_phrases": true` is opened with it instead of the shared pass phrase, and `allow` and `show` tell it
+  - `surveys names allow ... --email <address>` and `surveys names email <survey id> <first name> <last name>
+    [<address>]`: the e-mail address of a name on a list, where an invitation can be sent (without an address,
+    `email` removes it); `show` lists them
   - `surveys scores <survey id>`: the ranking of a scored survey
   - `surveys answers <survey id> [--user <name>]`: the answers of all participants, or of one (always all of them,
     also for a survey with `"private_results": true`)

@@ -90,8 +90,34 @@ async fn name_lists_are_stored_and_matched_by_full_name() {
         first_name: "Ada".into(),
         last_name: "Lovelace".into(),
         pass_phrase: Some("pass-one".into()),
+        email: None,
     };
+    assert_eq!(repo.allowed_users(survey_id).await.unwrap(), std::slice::from_ref(&ada));
+
+    assert!(
+        repo.set_email(survey_id, "ada", "LOVELACE", Some("ada@example.org"))
+            .await
+            .unwrap()
+    );
+    assert!(
+        repo.set_email(survey_id, "Ada", "Lovelace", Some("ada@example.org"))
+            .await
+            .unwrap(),
+        "unchanged"
+    );
+    let with_email = ListedName {
+        email: Some("ada@example.org".into()),
+        ..ada.clone()
+    };
+    assert_eq!(repo.allowed_users(survey_id).await.unwrap(), [with_email]);
+    assert!(repo.set_email(survey_id, "Ada", "Lovelace", None).await.unwrap());
     assert_eq!(repo.allowed_users(survey_id).await.unwrap(), [ada]);
+    assert!(
+        !repo
+            .set_email(survey_id, "Ada", "Byron", Some("x@example.org"))
+            .await
+            .unwrap()
+    );
     assert!(
         repo.listed_by_pass_phrase("PASS-ONE")
             .await

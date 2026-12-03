@@ -49,7 +49,7 @@ async fn run(cli: Cli) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use commands::{SurveyAction, UserAction};
+    use commands::{NameAction, SurveyAction, UserAction};
 
     use super::*;
 
@@ -100,6 +100,49 @@ mod tests {
             assert!(
                 parse(&["access", command, "2", "Ada", "Lovelace"]).is_err(),
                 "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_email_addresses_of_names() {
+        let names = |action| {
+            Some(Commands::Surveys {
+                action: SurveyAction::Names { action },
+            })
+        };
+        assert_eq!(
+            parse(&[
+                "surveys",
+                "names",
+                "allow",
+                "2",
+                "Ada",
+                "Lovelace",
+                "--email",
+                "ada@example.org"
+            ])
+            .unwrap(),
+            names(NameAction::Allow {
+                survey_id: 2,
+                first_name: "Ada".into(),
+                last_name: "Lovelace".into(),
+                email: Some("ada@example.org".into()),
+            })
+        );
+        for (args, email) in [
+            (&["ada@example.org"][..], Some("ada@example.org".to_string())),
+            (&[][..], None),
+        ] {
+            let command = ["surveys", "names", "email", "2", "Ada", "Lovelace"].iter().chain(args);
+            assert_eq!(
+                parse(&command.copied().collect::<Vec<_>>()).unwrap(),
+                names(NameAction::Email {
+                    survey_id: 2,
+                    first_name: "Ada".into(),
+                    last_name: "Lovelace".into(),
+                    email,
+                })
             );
         }
     }

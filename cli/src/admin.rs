@@ -3,7 +3,7 @@
 
 use std::iter::once;
 
-use prono::Repo;
+use prono::{ListedName, Repo};
 use prono_api::{Answer, Question, Results, Survey, check_name_parts};
 
 use crate::commands::{Commands, NameAction, SurveyAction, UserAction};
@@ -119,17 +119,39 @@ async fn names(repo: &dyn Repo, action: NameAction) -> Result<String, String> {
             survey_id,
             first_name,
             last_name,
+            email,
         } => {
             let survey = require_name_list(repo, survey_id).await?;
             let name = check_name_parts(&first_name, &last_name).map_err(|e| e.to_string())?;
             let pass_phrase = prono::allow_user(repo, survey_id, &first_name, &last_name)
                 .await
                 .map_err(|e| e.to_string())?;
+            if email.is_some() {
+                prono::set_email(repo, survey_id, &first_name, &last_name, email.as_deref())
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
             let allowed = format!("'{name}' may answer survey {survey_id}.");
             if survey.personal_pass_phrases {
                 Ok(format!("{allowed} Their personal pass phrase: {pass_phrase}"))
             } else {
                 Ok(allowed)
+            }
+        }
+        NameAction::Email {
+            survey_id,
+            first_name,
+            last_name,
+            email,
+        } => {
+            require_name_list(repo, survey_id).await?;
+            let name = check_name_parts(&first_name, &last_name).map_err(|e| e.to_string())?;
+            prono::set_email(repo, survey_id, &first_name, &last_name, email.as_deref())
+                .await
+                .map_err(|e| format!("{e} ('{name}', survey {survey_id})"))?;
+            match email.as_deref().map(str::trim).filter(|email| !email.is_empty()) {
+                Some(email) => Ok(format!("The e-mail address of '{name}' is {email}.")),
+                None => Ok(format!("'{name}' has no e-mail address any more.")),
             }
         }
         NameAction::Disallow {
@@ -150,18 +172,26 @@ async fn names(repo: &dyn Repo, action: NameAction) -> Result<String, String> {
             if names.is_empty() {
                 return Ok(format!("Nobody is on the list of survey {survey_id}."));
             }
-            Ok(lines(names.iter().map(|listed| {
-                if !survey.personal_pass_phrases {
-                    return listed.full_name();
-                }
-                match &listed.pass_phrase {
-                    Some(pass_phrase) => format!("{}: {pass_phrase}", listed.full_name()),
-                    // Listed before there were personal pass phrases.
-                    None => format!("{}: no pass phrase yet, add the name again", listed.full_name()),
-                }
-            })))
+            Ok(lines(names.iter().map(|listed| describe_listed(&survey, listed))))
         }
     }
+}
+
+/// A line of the name list of `survey`: the name, its e-mail address, and
+/// its pass phrase if the survey asks for it.
+fn describe_listed(survey: &Survey, listed: &ListedName) -> String {
+    let email = listed
+        .email
+        .as_ref()
+        .map(|email| format!(" <{email}>"))
+        .unwrap_or_default();
+    let pass_phrase = match (&listed.pass_phrase, survey.personal_pass_phrases) {
+        (_, false) => String::new(),
+        (Some(pass_phrase), true) => format!(": {pass_phrase}"),
+        // Listed before there were personal pass phrases.
+        (None, true) => ": no pass phrase yet, add the name again".into(),
+    };
+    format!("{}{email}{pass_phrase}", listed.full_name())
 }
 
 /// Survey `survey_id`, unless it does not exist or has no name list: a list
@@ -411,7 +441,52 @@ mod tests {
             survey_id,
             first_name: first_name.into(),
             last_name: last_name.into(),
+            email: None,
         })
+    }
+
+    fn email(survey_id: u64, first_name: &str, last_name: &str, email: Option<&str>) -> Commands {
+        names(NameAction::Email {
+            survey_id,
+            first_name: first_name.into(),
+            last_name: last_name.into(),
+            email: email.map(Into::into),
+        })
+    }
+
+    #[tokio::test]
+    async fn a_listed_name_gets_an_email_address_to_be_invited_at() {
+        let repo = repo();
+        let show = || names(NameAction::Show { survey_id: 2 });
+        let ada = NameAction::Allow {
+            survey_id: 2,
+            first_name: "Ada".into(),
+            last_name: "Lovelace".into(),
+            email: Some("ada@example.org".into()),
+        };
+        ok(&repo, names(ada)).await;
+        assert_eq!(ok(&repo, show()).await, "Ada Lovelace <ada@example.org>");
+
+        assert_eq!(
+            ok(&repo, email(2, "ada", "lovelace", Some("ada@lovelace.org"))).await,
+            "The e-mail address of 'ada lovelace' is ada@lovelace.org."
+        );
+        assert_eq!(ok(&repo, show()).await, "Ada Lovelace <ada@lovelace.org>");
+        assert_eq!(
+            ok(&repo, email(2, "Ada", "Lovelace", None)).await,
+            "'Ada Lovelace' has no e-mail address any more."
+        );
+        assert_eq!(ok(&repo, show()).await, "Ada Lovelace");
+
+        let message = err(&repo, email(2, "Ada", "Lovelace", Some("not an address"))).await;
+        assert!(message.contains("Invalid e-mail address"), "{message}");
+        let message = err(&repo, email(2, "Bob", "Ray", Some("bob@example.org"))).await;
+        assert!(message.contains("not on the list"), "{message}");
+        assert!(
+            err(&repo, email(1, "Ada", "Lovelace", None))
+                .await
+                .contains("no name list")
+        );
     }
 
     fn disallow(survey_id: u64, first_name: &str, last_name: &str) -> Commands {

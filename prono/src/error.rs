@@ -25,6 +25,9 @@ pub enum Error {
     #[error("Wrong pass phrase")]
     WrongPassPhrase,
 
+    #[error("Invalid e-mail address: {0}")]
+    InvalidEmail(String),
+
     #[error("Invalid survey definition: {0}")]
     InvalidSurvey(String),
 

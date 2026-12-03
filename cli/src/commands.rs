@@ -51,11 +51,21 @@ pub enum SurveyAction {
 
 #[derive(Debug, PartialEq, Eq, Subcommand)]
 pub enum NameAction {
-    /// Put a participant on the name list of a survey
+    /// Put a participant on the name list of a survey, which gives them a personal pass phrase
     Allow {
         survey_id: u64,
         first_name: String,
         last_name: String,
+        /// Their e-mail address, where an invitation can be sent
+        #[arg(long)]
+        email: Option<String>,
+    },
+    /// Set the e-mail address of a participant on the name list of a survey; without one, remove it
+    Email {
+        survey_id: u64,
+        first_name: String,
+        last_name: String,
+        email: Option<String>,
     },
     /// Take a participant off the name list of a survey
     Disallow {

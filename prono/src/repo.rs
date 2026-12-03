@@ -13,6 +13,8 @@ pub struct ListedName {
     /// [`personal_pass_phrases`](prono_api::Survey::personal_pass_phrases);
     /// `None` for a name listed before there were any.
     pub pass_phrase: Option<String>,
+    /// Where to send an invitation, if known.
+    pub email: Option<String>,
 }
 
 impl ListedName {
@@ -58,6 +60,10 @@ pub trait Repo: Send + Sync {
     /// `pass_phrase` as their own. A name already there keeps its pass
     /// phrase, or gets this one if it had none.
     async fn allow_user(&self, survey_id: u64, first_name: &str, last_name: &str, pass_phrase: &str) -> Result<()>;
+
+    /// Sets, or with `None` removes, the e-mail address of a name on the list
+    /// of survey `survey_id`. Returns whether the name is on that list.
+    async fn set_email(&self, survey_id: u64, first_name: &str, last_name: &str, email: Option<&str>) -> Result<bool>;
 
     /// Takes a participant off the name list of survey `survey_id`.
     async fn disallow_user(&self, survey_id: u64, first_name: &str, last_name: &str) -> Result<()>;

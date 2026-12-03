@@ -134,10 +134,20 @@ impl Repo for MemoryRepo {
                     first_name: first_name.to_string(),
                     last_name: last_name.to_string(),
                     pass_phrase: Some(pass_phrase.to_string()),
+                    email: None,
                 },
             )),
         }
         Ok(())
+    }
+
+    async fn set_email(&self, survey_id: u64, first_name: &str, last_name: &str, email: Option<&str>) -> Result<bool> {
+        let mut state = self.state();
+        let Some(listed) = listed_mut(&mut state, survey_id, first_name, last_name) else {
+            return Ok(false);
+        };
+        listed.email = email.map(str::to_string);
+        Ok(true)
     }
 
     async fn disallow_user(&self, survey_id: u64, first_name: &str, last_name: &str) -> Result<()> {

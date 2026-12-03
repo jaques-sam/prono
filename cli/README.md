@@ -2,6 +2,7 @@
 
 - [Prono-cli](#prono-cli)
   - [Summary](#summary)
+  - [How it connects](#how-it-connects)
   - [Build \& Run](#build--run)
 
 
@@ -24,9 +25,34 @@ It has the following functionality:
     name list of a survey with `"name_list": true`, stored in `SurveyAllowedUser`; besides the pass phrase, only those
     names (compared ignoring case) may answer it
   - `surveys scores <survey id>`: the ranking of a scored survey
-- users:
-  - show all
-  - delete one
+  - `surveys answers <survey id> [--user <name>]`: the answers of all participants, or of one (always all of them,
+    also for a survey with `"private_results": true`)
+- users (stored in `Users`, with their answers in `AnswerResponse`):
+  - `users show`
+  - `users delete <name>`: the user and all their answers
+
+
+## How it connects
+
+The CLI does **not** use the backend's REST API. It links the server-side core (`prono`) and talks to the database
+itself, over `sqlx`:
+
+```mermaid
+flowchart LR
+    cli["prono-cli"] -- "prono core + sqlx (MySQL protocol)" --> db[(MariaDB)]
+    app["apps"] -- REST --> backend["prono-backend"] -- "prono core + sqlx" --> db
+```
+
+- The backend and the CLI share the same code (`prono::upload_survey`, `scores`, the `Repo` trait with `MysqlRepo`),
+  so they cannot disagree on the rules. Both only differ in how they are reached: the backend through REST for the
+  apps, the CLI through a command line or a menu for the administrator.
+- That is also why the CLI needs the database credentials (`secure_config.toml` or `PRONO_DB_*`, see below), and
+  a database that is reachable from the machine it runs on: on the NAS itself, over the LAN, or through an SSH tunnel
+  (see [Database](../backend/README.md#database)). It does not need the backend to be running.
+- The REST API has no administration at all: the apps can only fetch the surveys a pass phrase opens, submit answers
+  and read results. Everything in this CLI (uploading surveys, pass phrases, name lists, users) is only possible
+  with direct database access.
+- Treat `secure_config.toml` as the administrator's key: whoever has it can read and change everything.
 
 
 ## Build & Run

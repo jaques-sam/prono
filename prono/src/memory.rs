@@ -109,7 +109,7 @@ impl Repo for MemoryRepo {
             .state()
             .allowed
             .iter()
-            .filter(|(_, first, last)| prono_api::full_name(first, last).to_lowercase() == user.to_lowercase())
+            .filter(|(_, first, last)| prono_api::same_name(&prono_api::full_name(first, last), user))
             .map(|(survey_id, _, _)| *survey_id)
             .collect())
     }

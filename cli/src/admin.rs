@@ -191,7 +191,7 @@ fn answers(survey: &Survey, results: &Results, user: Option<&str>) -> Result<Str
     };
     let user = users
         .into_iter()
-        .find(|name| name.to_lowercase() == user.to_lowercase())
+        .find(|name| prono_api::same_name(name, user))
         .ok_or_else(|| format!("'{user}' did not answer survey {}", survey.id))?;
     Ok(lines(survey.questions.iter().map(|question| {
         format!("{}: {}", question.text, cell(answer_of(results, question, user)))

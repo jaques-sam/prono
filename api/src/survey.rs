@@ -156,8 +156,7 @@ impl Survey {
     /// `user`'s answers to this survey in question order, if `results` hold a
     /// valid answer of theirs to every required question (and to at least one
     /// question): what to refill when they come back. A skipped optional
-    /// answer is refilled blank. Names match regardless of case, like the
-    /// database does when it decides whose name is taken.
+    /// answer is refilled blank. Names match with [`same_name`].
     #[must_use]
     pub fn answers_of(&self, results: &Results, user: &str) -> Option<Vec<Answer>> {
         let found: Vec<_> = self
@@ -167,9 +166,7 @@ impl Survey {
                 results
                     .get(&question.id)?
                     .iter()
-                    .find(|found| {
-                        found.user.to_lowercase() == user.to_lowercase() && found.answer.is_valid_for(question.kind)
-                    })
+                    .find(|found| same_name(&found.user, user) && found.answer.is_valid_for(question.kind))
                     .map(|found| found.answer.clone())
             })
             .collect();
@@ -356,6 +353,13 @@ pub fn check_user_name(name: &str) -> Result<(), Invalid> {
 #[must_use]
 pub fn full_name(first: &str, last: &str) -> String {
     format!("{} {}", first.trim(), last.trim())
+}
+
+/// Whether `a` and `b` name the same participant: names match regardless of
+/// case, like the database compares them when it decides whose name is taken.
+#[must_use]
+pub fn same_name(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
 }
 
 /// Checks a participant's first and last name and returns their [`full_name`].
@@ -745,6 +749,13 @@ mod tests {
             survey().answers_of(&results, "Sam"),
             Some(vec![date(5, 2030), Answer::Text("sam".into())])
         );
+    }
+
+    #[test]
+    fn same_name_ignores_case_only() {
+        assert!(same_name("Zoë Smith", "zoË SMITH"));
+        assert!(!same_name("Sam Smith", "Sam Smit"));
+        assert!(!same_name("Sam Smith", "Sam  Smith"));
     }
 
     #[test]

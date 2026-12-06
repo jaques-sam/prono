@@ -9,8 +9,10 @@ use prono_api::{Question, UserAnswer};
 
 use crate::code::{Emphasis, formatted};
 
-/// The widest part of the row the labels may take.
-const MAX_LABEL_SHARE: f32 = 0.4;
+/// The widest part of the row the labels may take, before they wrap.
+const MAX_LABEL_SHARE: f32 = 0.65;
+/// The widest bar, so a large one never crowds out the labels.
+const MAX_BAR_WIDTH: f32 = 120.0;
 /// Space between the label, the bar and the count.
 const GAP: f32 = 8.0;
 /// The narrowest bar of an option that got votes, so it stays visible.
@@ -158,29 +160,20 @@ pub fn draw(ui: &mut egui::Ui, rows: &[Row]) {
 
     let count_galleys: Vec<_> = rows
         .iter()
-        .map(|row| plain_galley(ui, &row.votes.to_string(), f32::INFINITY))
+        .map(|row| plain_galley(ui, &row.votes.to_string()))
         .collect();
-    let count_width = count_galleys.iter().map(|galley| galley.size().x).fold(0.0, f32::max);
+    let count_width = widest(&count_galleys);
+    let line_height = ui.text_style_height(&TextStyle::Body);
 
-    let label_galleys: Vec<_> = rows
-        .iter()
-        .map(|row| {
-            let emphasis = if row.other { Emphasis::Italic } else { Emphasis::Plain };
-            egui::WidgetText::from(formatted(ui, &row.label(), emphasis)).into_galley(
-                ui,
-                Some(TextWrapMode::Truncate),
-                width * MAX_LABEL_SHARE,
-                TextStyle::Body,
-            )
-        })
-        .collect();
-    let label_width = label_galleys.iter().map(|galley| galley.size().x).fold(0.0, f32::max);
-    let max_bar = (width - label_width - count_width - 2.0 * GAP).max(0.0);
+    let wrap_width = width * MAX_LABEL_SHARE;
+    let label_galleys: Vec<_> = rows.iter().map(|row| label_galley(ui, row, wrap_width)).collect();
+    let label_width = widest(&label_galleys);
+    let max_bar = (width - label_width - count_width - 2.0 * GAP).clamp(0.0, MAX_BAR_WIDTH);
 
     let visuals = ui.visuals().clone();
     for (index, row) in rows.iter().enumerate() {
         let (label, count) = (&label_galleys[index], &count_galleys[index]);
-        let height = label.size().y.max(count.size().y) + 2.0 * ROW_PADDING;
+        let height = label.size().y.max(line_height) + 2.0 * ROW_PADDING;
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
         let summary = row.summary(total);
         response.widget_info(|| {
@@ -191,49 +184,80 @@ pub fn draw(ui: &mut egui::Ui, rows: &[Row]) {
 
         let painter = ui.painter_at(rect);
         let text_color = visuals.text_color();
+        let label_left = rect.left();
         painter.galley(
-            egui::pos2(rect.left(), rect.center().y - label.size().y / 2.0),
+            egui::pos2(label_left, rect.top() + ROW_PADDING),
             label.clone(),
             text_color,
         );
-
-        let radius = CornerRadius::same(BAR_RADIUS);
-        let bar_left = rect.left() + label_width + GAP;
         let track = egui::Rect::from_min_size(
-            egui::pos2(bar_left, rect.top() + ROW_PADDING),
-            Vec2::new(max_bar, height - 2.0 * ROW_PADDING),
+            egui::pos2(label_left + label_width + GAP, rect.top() + ROW_PADDING),
+            Vec2::new(max_bar, line_height),
         );
-        painter.rect_filled(track, radius, visuals.extreme_bg_color);
-
-        let fill = if row.other {
-            visuals.weak_text_color().gamma_multiply(0.6)
-        } else {
-            visuals.selection.bg_fill
-        };
-        let bar_width = bar_width(row.votes, max_votes, max_bar);
-        if bar_width > 0.0 {
-            let bar = egui::Rect::from_min_size(track.min, Vec2::new(bar_width, track.height()));
-            painter.rect_filled(bar, radius, fill);
-            if hovered {
-                painter.rect_stroke(
-                    bar,
-                    radius,
-                    Stroke::new(1.0, visuals.selection.stroke.color),
-                    StrokeKind::Inside,
-                );
-            }
-        }
+        paint_bar(
+            &painter,
+            &visuals,
+            track,
+            row,
+            bar_width(row.votes, max_votes, max_bar),
+            hovered,
+        );
 
         painter.galley(
-            egui::pos2(rect.right() - count.size().x, rect.center().y - count.size().y / 2.0),
+            egui::pos2(
+                track.right() + GAP + count_width - count.size().x,
+                track.top() + (line_height - count.size().y) / 2.0,
+            ),
             count.clone(),
             text_color,
         );
     }
 }
 
-fn plain_galley(ui: &egui::Ui, text: &str, wrap_width: f32) -> std::sync::Arc<egui::Galley> {
-    egui::WidgetText::from(text).into_galley(ui, Some(TextWrapMode::Extend), wrap_width, TextStyle::Body)
+/// The label of `row`, wrapped at `wrap_width`.
+fn label_galley(ui: &egui::Ui, row: &Row, wrap_width: f32) -> std::sync::Arc<egui::Galley> {
+    let emphasis = if row.other { Emphasis::Italic } else { Emphasis::Plain };
+    let job = formatted(ui, &row.label(), emphasis);
+    egui::WidgetText::from(job).into_galley(ui, Some(TextWrapMode::Wrap), wrap_width, TextStyle::Body)
+}
+
+fn widest(galleys: &[std::sync::Arc<egui::Galley>]) -> f32 {
+    galleys.iter().map(|galley| galley.size().x).fold(0.0, f32::max)
+}
+
+/// Paints the `track` of `row` with its bar of `bar_width` in it.
+fn paint_bar(
+    painter: &egui::Painter,
+    visuals: &egui::Visuals,
+    track: egui::Rect,
+    row: &Row,
+    bar_width: f32,
+    hovered: bool,
+) {
+    let radius = CornerRadius::same(BAR_RADIUS);
+    painter.rect_filled(track, radius, visuals.extreme_bg_color);
+    if bar_width <= 0.0 {
+        return;
+    }
+    let fill = if row.other {
+        visuals.weak_text_color().gamma_multiply(0.6)
+    } else {
+        visuals.selection.bg_fill
+    };
+    let bar = egui::Rect::from_min_size(track.min, Vec2::new(bar_width, track.height()));
+    painter.rect_filled(bar, radius, fill);
+    if hovered {
+        painter.rect_stroke(
+            bar,
+            radius,
+            Stroke::new(1.0, visuals.selection.stroke.color),
+            StrokeKind::Inside,
+        );
+    }
+}
+
+fn plain_galley(ui: &egui::Ui, text: &str) -> std::sync::Arc<egui::Galley> {
+    egui::WidgetText::from(text).into_galley(ui, Some(TextWrapMode::Extend), f32::INFINITY, TextStyle::Body)
 }
 
 #[cfg(test)]
@@ -273,19 +297,19 @@ mod tests {
                     text: "C".into(),
                     votes: 2,
                     other: false,
-                    named_other: false
+                    named_other: false,
                 },
                 Row {
                     text: "C++".into(),
                     votes: 0,
                     other: false,
-                    named_other: false
+                    named_other: false,
                 },
                 Row {
                     text: "Rust".into(),
                     votes: 2,
                     other: true,
-                    named_other: false
+                    named_other: false,
                 },
             ]
         );

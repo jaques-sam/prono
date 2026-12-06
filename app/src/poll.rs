@@ -5,9 +5,10 @@
 use std::collections::HashSet;
 
 use egui::{CornerRadius, Id, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Vec2};
-use prono_api::{Question, UserAnswer};
+use prono_api::{Answer, Question, UserAnswer};
 
 use crate::code::{Emphasis, formatted};
+use crate::verdict;
 
 /// The widest part of the row the labels may take, before they wrap.
 const MAX_LABEL_SHARE: f32 = 0.65;
@@ -32,6 +33,8 @@ pub struct Row {
     /// Whether the question names its typed answers itself, so the chart does
     /// not need to tag them as "other".
     pub named_other: bool,
+    /// Whether this option is the correct answer of a scored survey.
+    pub correct: bool,
 }
 
 impl Row {
@@ -52,13 +55,14 @@ impl Row {
 }
 
 /// The rows of the chart of `question`: its options in order, then the other
-/// answers.
-pub fn rows(question: &Question, answers: &[UserAnswer]) -> Vec<Row> {
+/// answers. `correct` is the correct answer, if the survey is scored.
+pub fn rows(question: &Question, answers: &[UserAnswer], correct: Option<&Answer>) -> Vec<Row> {
     question
         .poll_tally(answers)
         .into_iter()
         .enumerate()
         .map(|(index, (text, votes))| Row {
+            correct: correct.is_some_and(|correct| Answer::Poll(text.clone()).is_correct(correct)),
             text,
             votes,
             other: index >= question.possible_answers.len(),
@@ -152,7 +156,7 @@ pub fn input(ui: &mut egui::Ui, question: &Question, answer: &mut String) {
 }
 
 /// Draws `rows` as horizontal bars: the label, a bar as long as the votes,
-/// and the votes.
+/// and the votes. The correct option is green.
 pub fn draw(ui: &mut egui::Ui, rows: &[Row]) {
     let total: usize = rows.iter().map(|row| row.votes).sum();
     let max_votes = rows.iter().map(|row| row.votes).max().unwrap_or(0);
@@ -214,10 +218,15 @@ pub fn draw(ui: &mut egui::Ui, rows: &[Row]) {
     }
 }
 
-/// The label of `row`, wrapped at `wrap_width`.
+/// The label of `row`, wrapped at `wrap_width`, green when it is the correct option.
 fn label_galley(ui: &egui::Ui, row: &Row, wrap_width: f32) -> std::sync::Arc<egui::Galley> {
     let emphasis = if row.other { Emphasis::Italic } else { Emphasis::Plain };
-    let job = formatted(ui, &row.label(), emphasis);
+    let mut job = formatted(ui, &row.label(), emphasis);
+    if row.correct {
+        for section in &mut job.sections {
+            section.format.color = verdict::RIGHT;
+        }
+    }
     egui::WidgetText::from(job).into_galley(ui, Some(TextWrapMode::Wrap), wrap_width, TextStyle::Body)
 }
 
@@ -262,7 +271,7 @@ fn plain_galley(ui: &egui::Ui, text: &str) -> std::sync::Arc<egui::Galley> {
 
 #[cfg(test)]
 mod tests {
-    use prono_api::{Answer, AnswerKind};
+    use prono_api::AnswerKind;
     use uuid::Uuid;
 
     use super::*;
@@ -291,40 +300,54 @@ mod tests {
     fn rows_follow_the_tally_and_mark_other_answers() {
         let answers = [vote("a", "C"), vote("b", "Rust"), vote("c", "C"), vote("d", "Rust")];
         assert_eq!(
-            rows(&question(), &answers),
+            rows(&question(), &answers, None),
             [
                 Row {
                     text: "C".into(),
                     votes: 2,
                     other: false,
                     named_other: false,
+                    correct: false
                 },
                 Row {
                     text: "C++".into(),
                     votes: 0,
                     other: false,
                     named_other: false,
+                    correct: false
                 },
                 Row {
                     text: "Rust".into(),
                     votes: 2,
                     other: true,
                     named_other: false,
+                    correct: false
                 },
             ]
         );
     }
 
     #[test]
+    fn the_correct_option_is_marked_ignoring_case() {
+        let rows = rows(&question(), &[], Some(&Answer::Poll(" c++ ".into())));
+        assert_eq!(rows.iter().map(|row| row.correct).collect::<Vec<_>>(), [false, true]);
+    }
+
+    #[test]
+    fn no_row_is_correct_without_a_correct_answer() {
+        assert!(rows(&question(), &[], None).iter().all(|row| !row.correct));
+    }
+
+    #[test]
     fn options_are_listed_without_answers() {
-        let rows = rows(&question(), &[]);
+        let rows = rows(&question(), &[], None);
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|row| row.votes == 0 && !row.other));
     }
 
     #[test]
     fn other_rows_are_labelled() {
-        let rows = rows(&question(), &[vote("a", "Rust")]);
+        let rows = rows(&question(), &[vote("a", "Rust")], None);
         assert_eq!(rows[0].label(), "C");
         assert_eq!(rows[2].label(), "Rust (other)");
     }
@@ -333,7 +356,7 @@ mod tests {
     fn named_other_rows_are_not_tagged() {
         let mut question = question();
         question.other_label = Some("Yes, namely:".into());
-        let rows = rows(&question, &[vote("a", "Rust")]);
+        let rows = rows(&question, &[vote("a", "Rust")], None);
         assert!(rows[2].other);
         assert_eq!(rows[2].label(), "Rust");
     }
@@ -345,6 +368,7 @@ mod tests {
             votes,
             other: false,
             named_other: false,
+            correct: false,
         };
         assert_eq!(row(1).summary(4), "1 vote (25%)");
         assert_eq!(row(3).summary(4), "3 votes (75%)");

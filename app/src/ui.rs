@@ -414,8 +414,18 @@ fn done(
             if answers.is_empty() {
                 ui.label("No answers yet");
             }
-            if let Some(correct) = correct.and_then(|correct| correct.get(&question.id)) {
-                verdict::draw(ui, &Verdict::of(verdict::answer_of(answers, user), correct));
+            let correct = correct.and_then(|correct| correct.get(&question.id));
+            // A poll marks the correct option in its own list, no line about it.
+            let poll_rows = (question.kind == AnswerKind::Poll).then(|| poll::rows(question, answers, correct));
+            if let Some(correct) = correct {
+                let mut verdict = Verdict::of(verdict::answer_of(answers, user), correct);
+                if poll_rows
+                    .as_ref()
+                    .is_some_and(|rows| rows.iter().any(|row| row.correct))
+                {
+                    verdict.correct = None;
+                }
+                verdict::draw(ui, &verdict);
             }
             match question.kind {
                 AnswerKind::PredictionDate => {
@@ -432,7 +442,7 @@ fn done(
                         }
                     }
                 }
-                AnswerKind::Poll => poll::draw(ui, &poll::rows(question, answers)),
+                AnswerKind::Poll => poll::draw(ui, &poll_rows.unwrap_or_default()),
             }
             ui.add_space(8.0);
         }

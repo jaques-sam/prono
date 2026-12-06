@@ -53,7 +53,8 @@ Feature: Scores
     When I submit my answers
     Then I see "✔ Your answer: Brussels" in green
     And I see "❌ Your answer: Brussels" in red
-    And I see "Correct answer: Paris" in green
+    And I see the option "Paris" in green
+    And I see no "Correct answer" line
     And I see no error
 
   Scenario: The correct answers are not shown for a survey without them

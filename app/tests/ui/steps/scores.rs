@@ -66,6 +66,20 @@ fn sees_in_red(world: &mut World, text: String) {
     assert_eq!(world.colors_of(&text), [WRONG], "\"{text}\" is not shown in red");
 }
 
+#[then(expr = "I see the option {string} in green")]
+fn sees_option_in_green(world: &mut World, option: String) {
+    // Both questions list the option, only one of them has it as the correct answer.
+    assert!(
+        world.colors_of(&option).contains(&RIGHT),
+        "option \"{option}\" is not shown in green"
+    );
+}
+
+#[then(expr = "I see no {string} line")]
+fn sees_no_line(world: &mut World, line: String) {
+    assert!(!world.shows(&line), "\"{line}\" is shown");
+}
+
 #[then("I see no correct answers")]
 fn sees_no_correct_answers(world: &mut World) {
     assert!(!world.shows("Correct answer"), "a correct answer is shown");

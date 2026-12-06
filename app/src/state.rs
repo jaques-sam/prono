@@ -416,31 +416,41 @@ impl State {
         };
     }
 
-    fn submit(&mut self, backend: &impl Backend) {
+    /// What submitting now would send, or what is wrong with it.
+    fn submission(&self) -> Result<Submission, String> {
         let Phase::Answering { survey, answers } = &self.phase else {
-            return;
+            return Err("There are no questions to submit".into());
         };
-        if self.is_busy() {
-            return;
-        }
-        let user = match self.full_name() {
-            Ok(user) => user,
-            Err(err) => {
-                self.error = Some(err.to_string());
-                return;
-            }
-        };
+        let user = self.full_name().map_err(|err| err.to_string())?;
         let pass_phrase = self
             .unlocked
             .as_ref()
             .map_or("", |unlocked| unlocked.pass_phrase.as_str());
         let submission = Submission::new(&user, survey, answers).with_pass_phrase(pass_phrase);
-        match submission.validate(survey) {
-            Ok(()) => {
+        submission.validate(survey).map_err(|err| err.to_string())?;
+        Ok(submission)
+    }
+
+    /// Whether the questions are answered well enough to submit: the Submit
+    /// button is only enabled then.
+    pub fn can_submit(&self) -> bool {
+        self.submission().is_ok()
+    }
+
+    fn submit(&mut self, backend: &impl Backend) {
+        let Phase::Answering { survey, .. } = &self.phase else {
+            return;
+        };
+        if self.is_busy() {
+            return;
+        }
+        let survey_id = survey.id;
+        match self.submission() {
+            Ok(submission) => {
                 self.error = None;
-                self.request = Some(Request::Submit(backend.submit(survey.id, &submission)));
+                self.request = Some(Request::Submit(backend.submit(survey_id, &submission)));
             }
-            Err(err) => self.error = Some(err.to_string()),
+            Err(err) => self.error = Some(err),
         }
     }
 }
@@ -449,7 +459,7 @@ impl State {
 mod tests {
     use std::cell::{Cell, RefCell};
 
-    use prono_api::{UserAnswer, samples};
+    use prono_api::{AnswerKind, UserAnswer, samples};
 
     use super::*;
 
@@ -1020,6 +1030,34 @@ mod tests {
             ..State::default()
         };
         assert!(matches!(private.restored().phase, Phase::Start));
+    }
+
+    #[test]
+    fn submitting_needs_every_required_question_answered() {
+        let backend = FakeBackend::new(None);
+        let mut state = unlocked("Sam Smith", &backend);
+        assert!(!state.can_submit(), "no questions yet");
+
+        start(&mut state, COURSE_ID, &backend);
+        assert!(!state.can_submit(), "the course has blank answers");
+        let Phase::Answering { survey, answers } = &mut state.phase else {
+            panic!("not answering")
+        };
+        for (question, answer) in survey.questions.iter().zip(answers.iter_mut()) {
+            *answer = match question.kind {
+                AnswerKind::Poll => Answer::Poll(question.possible_answers[0].clone()),
+                _ => Answer::Text("An answer".into()),
+            };
+        }
+        assert!(state.can_submit());
+    }
+
+    #[test]
+    fn the_starship_survey_can_be_submitted_as_it_is() {
+        let mut state = answering("Sam Smith");
+        assert!(state.can_submit());
+        state.last_name.clear();
+        assert!(!state.can_submit(), "the name is needed too");
     }
 
     #[test]

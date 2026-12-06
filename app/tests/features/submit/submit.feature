@@ -29,9 +29,13 @@ Feature: Submitting answers
 
   Scenario: A required question cannot be left blank
     Given I answer the feedback survey as "Sam Smith"
-    And I type the text answer "Fine"
-    When I submit my answers
-    Then I see the error "Invalid answer to"
+    When I type the text answer "Fine"
+    Then the "Submit" button is disabled
+
+  Scenario: Submitting is possible once every required question is answered
+    Given I answer the feedback survey as "Sam Smith"
+    When I choose "Good" for "How was it"
+    Then the "Submit" button is enabled
 
   Scenario: The name is trimmed when submitting
     Given I entered the first name "  Sam " and the last name " Smith  "

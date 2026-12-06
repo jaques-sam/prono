@@ -37,10 +37,11 @@ pub fn show(ui: &mut egui::Ui, state: &mut State) -> Option<Action> {
                 let error_action = state.error.as_deref().and_then(|error| error_banner(ui, error));
 
                 let busy = state.is_busy();
+                let can_submit = state.can_submit();
                 let warning = state.name_warning();
                 let user = prono_api::full_name(&state.first_name, &state.last_name);
                 let phase_action = match &mut state.phase {
-                    Phase::Answering { survey, answers } => answering(ui, survey, answers, busy),
+                    Phase::Answering { survey, answers } => answering(ui, survey, answers, busy, can_submit),
                     Phase::Done { survey } => done(ui, survey, &user, state.results.as_ref(), state.scores.as_deref()),
                     Phase::Start => start(ui, state, warning.as_deref()),
                 };
@@ -211,7 +212,13 @@ fn start(ui: &mut egui::Ui, state: &mut State, warning: Option<&str>) -> Option<
     action
 }
 
-fn answering(ui: &mut egui::Ui, survey: &Survey, answers: &mut [Answer], busy: bool) -> Option<Action> {
+fn answering(
+    ui: &mut egui::Ui,
+    survey: &Survey,
+    answers: &mut [Answer],
+    busy: bool,
+    can_submit: bool,
+) -> Option<Action> {
     survey_heading(ui, survey);
 
     // Questions that fit next to their answer share a grid, so the answers line up; a longer
@@ -253,7 +260,14 @@ fn answering(ui: &mut egui::Ui, survey: &Survey, answers: &mut [Answer], busy: b
             if CAN_RESET && ui.add_enabled(!busy, egui::Button::new("Reset")).clicked() {
                 action = Some(Action::ResetAnswers);
             }
-            if ui.add_enabled(!busy, submit_button(0.0)).clicked() {
+            let submit = ui
+                .add_enabled(!busy && can_submit, submit_button(0.0))
+                .on_disabled_hover_text(if busy {
+                    "Waiting for the server"
+                } else {
+                    INCOMPLETE_HINT
+                });
+            if submit.clicked() {
                 action = Some(Action::Submit);
             }
             if ui.add_enabled(!busy, egui::Button::new("Other survey")).clicked() {
@@ -282,6 +296,9 @@ fn answering(ui: &mut egui::Ui, survey: &Survey, answers: &mut [Answer], busy: b
 
     action
 }
+
+/// Why the Submit button is disabled while questions are open.
+const INCOMPLETE_HINT: &str = "Answer every question first (only the optional ones may stay blank)";
 
 /// A question's text, numbered from 1 in the order of its survey: `3. What is…`.
 fn numbered(number: usize, text: &str) -> String {

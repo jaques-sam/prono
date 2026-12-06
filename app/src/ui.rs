@@ -594,4 +594,43 @@ mod tests {
         assert!(!is_stacked(&question(two_lines, &[])));
         assert!(is_stacked(&question(&one_line, &[])));
     }
+
+    #[test]
+    fn the_text_of_every_shipped_survey_can_be_drawn() {
+        // The fonts egui draws with by default, which the app does not change.
+        let fonts = egui::FontDefinitions::default();
+        let can_draw = |c: char| {
+            fonts.families[&egui::FontFamily::Proportional].iter().any(|name| {
+                let face = ttf_parser::Face::parse(&fonts.font_data[name].font, 0).expect("a valid font");
+                face.glyph_index(c).is_some()
+            })
+        };
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../surveys");
+        for entry in std::fs::read_dir(dir).expect("the surveys folder") {
+            let path = entry.expect("a directory entry").path();
+            if path.extension().is_none_or(|extension| extension != "json") {
+                continue;
+            }
+            let json = std::fs::read_to_string(&path).expect("a readable survey");
+            let survey = Survey::from_json(&json).expect("a valid survey");
+            let texts = survey
+                .questions
+                .iter()
+                .flat_map(|question| std::iter::once(&question.text).chain(&question.possible_answers))
+                .chain([&survey.title, &survey.description]);
+            for text in texts {
+                // The joiners and selectors of an emoji are not drawn.
+                for c in text
+                    .chars()
+                    .filter(|c| !c.is_ascii() && !matches!(c, '\u{200d}' | '\u{fe0f}'))
+                {
+                    assert!(
+                        can_draw(c),
+                        "{c} ({c:?}) in {} cannot be drawn: no font has it",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
 }

@@ -28,6 +28,8 @@ The format is documented in `api/src/definition.rs`.
   (a text field counts as nothing) plus 50 characters is more than 120 characters: then the app shows the question
   above its answers, over the full width. Nothing to configure.
 - A `\n` in a question starts a new line. Handy to keep a question over 100 characters readable.
+- Use only characters the app's fonts can draw. Most emoji work, a few (like 🦀) do not and show as a box: the
+  test `the_text_of_every_shipped_survey_can_be_drawn` checks the surveys in this folder.
 
 ## Tests
 

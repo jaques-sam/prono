@@ -62,7 +62,7 @@ Feature: Poll questions
     Given "Sam Smith" already answered "Rust" to "What is your background" from this device
     When I enter the name "Sam Smith"
     And I start the course survey
-    Then the poll results show "Rust (other): 1 vote (100%)"
+    Then I see "Rust (other)" marked as my answer
     And I cannot change my answers
 
   @debug-only
@@ -75,13 +75,22 @@ Feature: Poll questions
     And the option "Other" of "What is your background" is not selected
 
   Scenario: The results show a bar for every option, also one without votes
+    Given I answer the quiz as "Sam Smith"
+    And I choose "Brussels" for "Capital of Belgium"
+    And I choose "Paris" for "Capital of France"
+    When I submit my answers
+    Then the poll results show "Brussels: 1 vote (100%)"
+    And the poll results show "Paris: 0 votes (0%)"
+
+  Scenario: The results of my own answers show no numbers
     Given I answer the course survey as "Sam Smith"
     And I choose "C" for "What is your background"
     And I choose "Of course!" for "I come to the course!"
     And I choose "no" for "Do you have any diatery requirements or allergies?"
     When I submit my answers
-    Then the poll results show "C: 1 vote (100%)"
-    And the poll results show "C++: 0 votes (0%)"
+    Then I see "C" marked as my answer
+    And I see "C++" listed but not marked
+    And I see no vote counts
 
   Scenario: The course survey shows only my own answers, not those of the others
     Given "Alice Adams" already answered "C" to "What is your background" from another device
@@ -92,8 +101,8 @@ Feature: Poll questions
     And I choose "no" for "Do you have any diatery requirements or allergies?"
     When I submit my answers
     Then I see only my own answers
-    And the poll results show "C++: 1 vote (100%)"
-    And the poll results show "C: 0 votes (0%)"
+    And I see "C++" marked as my answer
+    And I see "C" listed but not marked
 
   Scenario: On another device I still see only my own answers of the course survey
     Given "Alice Adams" already answered "C++" to "What is your background" from another device
@@ -102,5 +111,5 @@ Feature: Poll questions
     And I start the course survey
     Then I see only my own answers
     And I cannot change my answers
-    And the poll results show "C: 1 vote (100%)"
-    And the poll results show "C++: 0 votes (0%)"
+    And I see "C" marked as my answer
+    And I see "C++" listed but not marked

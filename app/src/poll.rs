@@ -14,6 +14,10 @@ use crate::verdict;
 const MAX_LABEL_SHARE: f32 = 0.65;
 /// The widest bar, so a large one never crowds out the labels.
 const MAX_BAR_WIDTH: f32 = 120.0;
+/// The diameter of the radio dot that marks the participant's own choice when
+/// the votes are hidden, as a share of a line of text. Painted, not a glyph:
+/// the bundled fonts lack the filled circle.
+const MARKER_SIZE: f32 = 0.6;
 /// Space between the label, the bar and the count.
 const GAP: f32 = 8.0;
 /// The narrowest bar of an option that got votes, so it stays visible.
@@ -156,23 +160,37 @@ pub fn input(ui: &mut egui::Ui, question: &Question, answer: &mut String) {
 }
 
 /// Draws `rows` as horizontal bars: the label, a bar as long as the votes,
-/// and the votes. The correct option is green.
-pub fn draw(ui: &mut egui::Ui, rows: &[Row]) {
+/// and the votes. Without `show_votes` (the survey shows only the participant's
+/// own answers, so counts mean nothing) each row is just its label, marked
+/// when it is the participant's choice. The correct option is green.
+pub fn draw(ui: &mut egui::Ui, rows: &[Row], show_votes: bool) {
     let total: usize = rows.iter().map(|row| row.votes).sum();
     let max_votes = rows.iter().map(|row| row.votes).max().unwrap_or(0);
     let width = ui.available_width();
 
-    let count_galleys: Vec<_> = rows
-        .iter()
-        .map(|row| plain_galley(ui, &row.votes.to_string()))
-        .collect();
+    let galleys =
+        |text: &dyn Fn(&Row) -> String| -> Vec<_> { rows.iter().map(|row| plain_galley(ui, &text(row))).collect() };
+    let count_galleys = galleys(&|row| {
+        if show_votes {
+            row.votes.to_string()
+        } else {
+            String::new()
+        }
+    });
     let count_width = widest(&count_galleys);
-    let line_height = ui.text_style_height(&TextStyle::Body);
 
-    let wrap_width = width * MAX_LABEL_SHARE;
+    let line_height = ui.text_style_height(&TextStyle::Body);
+    let marker_width = line_height * MARKER_SIZE;
+    let marker_space = if show_votes { 0.0 } else { marker_width + GAP };
+
+    let wrap_width = if show_votes {
+        width * MAX_LABEL_SHARE
+    } else {
+        width - marker_space
+    };
     let label_galleys: Vec<_> = rows.iter().map(|row| label_galley(ui, row, wrap_width)).collect();
     let label_width = widest(&label_galleys);
-    let max_bar = (width - label_width - count_width - 2.0 * GAP).clamp(0.0, MAX_BAR_WIDTH);
+    let max_bar = (width - marker_space - label_width - count_width - 2.0 * GAP).clamp(0.0, MAX_BAR_WIDTH);
 
     let visuals = ui.visuals().clone();
     for (index, row) in rows.iter().enumerate() {
@@ -181,19 +199,32 @@ pub fn draw(ui: &mut egui::Ui, rows: &[Row]) {
         let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
         let summary = row.summary(total);
         response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Label, true, format!("{}: {summary}", row.label()))
+            egui::WidgetInfo::labeled(egui::WidgetType::Label, true, description(row, show_votes, &summary))
         });
         let hovered = response.hovered();
-        response.on_hover_text(&summary);
+        if show_votes {
+            response.on_hover_text(&summary);
+        }
 
         let painter = ui.painter_at(rect);
         let text_color = visuals.text_color();
-        let label_left = rect.left();
+        if !show_votes {
+            let center = egui::pos2(
+                rect.left() + marker_width / 2.0,
+                rect.top() + ROW_PADDING + line_height / 2.0,
+            );
+            paint_marker(&painter, center, marker_width / 2.0, row.votes > 0, text_color);
+        }
+        let label_left = rect.left() + marker_space;
         painter.galley(
             egui::pos2(label_left, rect.top() + ROW_PADDING),
             label.clone(),
             text_color,
         );
+        if !show_votes {
+            continue;
+        }
+
         let track = egui::Rect::from_min_size(
             egui::pos2(label_left + label_width + GAP, rect.top() + ROW_PADDING),
             Vec2::new(max_bar, line_height),
@@ -232,6 +263,26 @@ fn label_galley(ui: &egui::Ui, row: &Row, wrap_width: f32) -> std::sync::Arc<egu
 
 fn widest(galleys: &[std::sync::Arc<egui::Galley>]) -> f32 {
     galleys.iter().map(|galley| galley.size().x).fold(0.0, f32::max)
+}
+
+/// What a screen reader says about `row`; `summary` is its votes.
+fn description(row: &Row, show_votes: bool, summary: &str) -> String {
+    if show_votes {
+        format!("{}: {summary}", row.label())
+    } else if row.votes > 0 {
+        format!("{} (your answer)", row.label())
+    } else {
+        row.label()
+    }
+}
+
+/// A radio dot at `center`: filled when `chosen`, an outline otherwise.
+fn paint_marker(painter: &egui::Painter, center: egui::Pos2, radius: f32, chosen: bool, color: egui::Color32) {
+    if chosen {
+        painter.circle_filled(center, radius, color);
+    } else {
+        painter.circle_stroke(center, radius - 0.5, Stroke::new(1.0, color));
+    }
 }
 
 /// Paints the `track` of `row` with its bar of `bar_width` in it.

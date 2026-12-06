@@ -442,7 +442,7 @@ fn done(
                         }
                     }
                 }
-                AnswerKind::Poll => poll::draw(ui, &poll_rows.unwrap_or_default()),
+                AnswerKind::Poll => poll::draw(ui, &poll_rows.unwrap_or_default(), !survey.private_results),
             }
             ui.add_space(8.0);
         }

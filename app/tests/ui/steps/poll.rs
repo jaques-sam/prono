@@ -153,3 +153,26 @@ fn option_not_selected(world: &mut World, option: String, question: String) {
 fn poll_results_show(world: &mut World, row: String) {
     assert!(world.shows(&row), "no chart row \"{row}\"");
 }
+
+#[then(expr = "I see {string} marked as my answer")]
+fn option_marked(world: &mut World, option: String) {
+    assert!(
+        world.shows(&format!("{option} (your answer)")),
+        "\"{option}\" is not marked"
+    );
+}
+
+#[then(expr = "I see {string} listed but not marked")]
+fn option_listed_not_marked(world: &mut World, option: String) {
+    assert!(world.shows_exactly(&option), "\"{option}\" is not listed");
+    assert!(
+        !world.shows(&format!("{option} (your answer)")),
+        "\"{option}\" is marked"
+    );
+}
+
+#[then("I see no vote counts")]
+fn no_vote_counts(world: &mut World) {
+    assert!(!world.shows("vote"), "vote counts are shown");
+    assert!(!world.shows("%"), "percentages are shown");
+}

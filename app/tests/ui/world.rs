@@ -145,6 +145,11 @@ impl World {
         self.harness.query_all_by_label_contains(text).next().is_some()
     }
 
+    /// Whether some label or heading is exactly `text`.
+    pub fn shows_exactly(&self, text: &str) -> bool {
+        self.harness.query_all_by_label(text).next().is_some()
+    }
+
     /// Whether `first` and `second` are both shown, `first` above `second`.
     pub fn shows_before(&self, first: &str, second: &str) -> bool {
         let top = |text: &str| self.harness.query_by_label_contains(text).map(|node| node.rect().top());

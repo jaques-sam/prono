@@ -31,19 +31,21 @@ impl ListedName {
 /// Where surveys, participants and their answers are stored.
 ///
 /// A participant is identified by name and bound to the device that first
-/// submitted for that name.
+/// submitted for that name, until the binding is reset (see
+/// [`Repo::reset_device`]): the next device that submits for it is bound.
 // `async_trait` marks its boxed futures `#[must_use]` twice.
 #[allow(clippy::double_must_use)]
 #[async_trait]
 pub trait Repo: Send + Sync {
-    /// The device registered for `user`, if the user exists.
+    /// The device registered for `user`: `None` when the user does not exist,
+    /// or has no device (after [`Repo::reset_device`]).
     async fn device_of(&self, user: &str) -> Result<Option<String>>;
 
     /// The user registered on `device_id`, if any.
     async fn user_of(&self, device_id: &str) -> Result<Option<String>>;
 
-    /// Registers `user` on `device_id` (if new) and stores `answers`, all or
-    /// nothing.
+    /// Registers `user` on `device_id` (if new, or without a device) and stores
+    /// `answers`, all or nothing.
     ///
     /// # Errors
     ///
@@ -99,6 +101,11 @@ pub trait Repo: Send + Sync {
 
     /// Stores the definition of survey `survey_id`, replacing an earlier one.
     async fn save_survey_definition(&self, survey_id: u64, definition: &str) -> Result<()>;
+
+    /// Takes `user` off their device, so they can fill in a survey from
+    /// whatever device next; that device becomes theirs. Their answers stay.
+    /// Returns whether the user exists.
+    async fn reset_device(&self, user: &str) -> Result<bool>;
 
     /// The names of all participants.
     async fn users(&self) -> Result<Vec<String>>;

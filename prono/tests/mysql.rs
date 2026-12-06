@@ -72,6 +72,19 @@ async fn answers_round_trip_by_uuid_and_duplicates_are_refused() {
     assert_eq!(err, Error::AnswerExists);
     assert_eq!(repo.answers(&question2).await.unwrap(), Vec::<UserAnswer>::new());
 
+    // Reset: no device, the answers stay, and the next device submitting is the new one.
+    assert!(repo.reset_device(&user).await.unwrap());
+    assert_eq!(repo.device_of(&user).await.unwrap(), None);
+    assert_eq!(repo.user_of(&device).await.unwrap(), None);
+    assert_eq!(repo.answers(&question1).await.unwrap().len(), 1);
+    let new_device = format!("dev-{}", unique("device"));
+    repo.save_answers(&user, &new_device, &[(q2, text("d"))]).await.unwrap();
+    assert_eq!(
+        repo.device_of(&user).await.unwrap().as_deref(),
+        Some(new_device.as_str())
+    );
+    assert!(!repo.reset_device("it-nobody-has-this-name").await.unwrap());
+
     repo.delete_user(&user).await.unwrap();
     assert_eq!(repo.answers(&question1).await.unwrap(), Vec::<UserAnswer>::new());
 }

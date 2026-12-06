@@ -39,6 +39,8 @@ It has the following functionality:
     also for a survey with `"private_results": true`)
 - users (stored in `Users`, with their answers in `AnswerResponse`):
   - `users show`
+  - `users reset-device <name>`: takes the user off their device (`Users.device_id` becomes `NULL`), keeping their
+    answers: they can fill in surveys from whatever device next, and the first device they submit from is theirs again
   - `users delete <name>`: the user and all their answers
 
 

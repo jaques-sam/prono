@@ -216,7 +216,8 @@ async fn pick_listed(
 }
 
 async fn users_menu(repo: &dyn Repo, mailer: &dyn Mailer, prompt: &mut impl Prompt) {
-    while let Some(choice) = pick(prompt, "Users (Esc goes back)", &["Show all users", "Delete a user"]) {
+    let choices = ["Show all users", "Reset the device of a user", "Delete a user"];
+    while let Some(choice) = pick(prompt, "Users (Esc goes back)", &choices) {
         let action = if choice == 0 {
             UserAction::Show
         } else {
@@ -227,13 +228,28 @@ async fn users_menu(repo: &dyn Repo, mailer: &dyn Mailer, prompt: &mut impl Prom
                     continue;
                 }
             };
-            let Some(name) = pick_one(prompt, "Delete which user?", users, "No users found.") else {
+            let reset = choice == 1;
+            let question = if reset {
+                "Reset the device of which user?"
+            } else {
+                "Delete which user?"
+            };
+            let Some(name) = pick_one(prompt, question, users, "No users found.") else {
                 continue;
             };
-            if !prompt.confirm(&format!("Delete '{name}' and all their answers?")) {
+            let sure = if reset {
+                format!("Let '{name}' fill in surveys from whatever device next?")
+            } else {
+                format!("Delete '{name}' and all their answers?")
+            };
+            if !prompt.confirm(&sure) {
                 continue;
             }
-            UserAction::Delete { name }
+            if reset {
+                UserAction::ResetDevice { name }
+            } else {
+                UserAction::Delete { name }
+            }
         };
         execute(repo, mailer, prompt, Commands::Users { action }).await;
     }
@@ -526,6 +542,24 @@ mod tests {
         .await;
         assert_eq!(script.shown, ["User 'alice' deleted.", "bob"]);
         assert_eq!(repo.users().await.unwrap(), ["bob"]);
+    }
+
+    #[tokio::test]
+    async fn a_device_is_reset_after_confirming() {
+        let repo = repo();
+        repo.save_answers("alice", "dev-1", &[]).await.unwrap();
+
+        // Declined: nothing happens.
+        navigate(&repo, [Pick("Users"), Pick("Reset"), Pick("alice"), No, Back, Back]).await;
+        assert_eq!(repo.device_of("alice").await.unwrap().as_deref(), Some("dev-1"));
+
+        let script = navigate(&repo, [Pick("Users"), Pick("Reset"), Pick("alice"), Yes, Back, Back]).await;
+        assert_eq!(
+            script.shown,
+            ["The device of 'alice' is reset: the next device they submit from becomes theirs."]
+        );
+        assert_eq!(repo.device_of("alice").await.unwrap(), None);
+        assert_eq!(repo.users().await.unwrap(), ["alice"]);
     }
 
     #[tokio::test]

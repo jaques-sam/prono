@@ -89,6 +89,11 @@ pub enum NameAction {
 pub enum UserAction {
     /// Show all users
     Show,
+    /// Take a user off their device, so they can fill in surveys from whatever device next
+    ResetDevice {
+        /// Username to reset
+        name: String,
+    },
     /// Delete a user and all their answers
     Delete {
         /// Username to delete

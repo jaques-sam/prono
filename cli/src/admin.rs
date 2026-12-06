@@ -445,6 +445,14 @@ async fn users(repo: &dyn Repo, action: UserAction) -> Result<String, String> {
             }
             Ok(lines(users))
         }
+        UserAction::ResetDevice { name } => {
+            if !repo.reset_device(&name).await.map_err(|e| e.to_string())? {
+                return Err(format!("Unknown user '{name}'"));
+            }
+            Ok(format!(
+                "The device of '{name}' is reset: the next device they submit from becomes theirs."
+            ))
+        }
         UserAction::Delete { name } => {
             repo.delete_user(&name).await.map_err(|e| e.to_string())?;
             Ok(format!("User '{name}' deleted."))
@@ -964,6 +972,24 @@ mod tests {
         };
         assert_eq!(ok(&repo, delete).await, "User 'alice' deleted.");
         assert_eq!(ok(&repo, show()).await, "bob");
+    }
+
+    #[tokio::test]
+    async fn a_device_is_reset_for_a_known_user_only() {
+        let repo = repo();
+        repo.save_answers("Alice Adams", "dev-1", &[]).await.unwrap();
+        let reset = |name: &str| Commands::Users {
+            action: UserAction::ResetDevice { name: name.into() },
+        };
+
+        assert_eq!(
+            ok(&repo, reset("alice adams")).await,
+            "The device of 'alice adams' is reset: the next device they submit from becomes theirs."
+        );
+        assert_eq!(repo.device_of("Alice Adams").await.unwrap(), None);
+        assert_eq!(repo.users().await.unwrap(), ["Alice Adams"]);
+
+        assert_eq!(err(&repo, reset("Bob Ray")).await, "Unknown user 'Bob Ray'");
     }
 
     #[tokio::test]

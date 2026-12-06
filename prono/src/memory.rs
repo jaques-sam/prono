@@ -15,8 +15,8 @@ pub struct MemoryRepo {
 
 #[derive(Default)]
 struct State {
-    /// `(user, device id)`
-    users: Vec<(String, String)>,
+    /// `(user, device id)`, no device after a reset
+    users: Vec<(String, Option<String>)>,
     /// `(user, question id, answer)`
     answers: Vec<(String, Uuid, Answer)>,
     /// `(survey id, listed name)`
@@ -64,7 +64,7 @@ impl Repo for MemoryRepo {
             .users
             .iter()
             .find(|(u, _)| prono_api::same_name(u, user))
-            .map(|(_, d)| d.clone()))
+            .and_then(|(_, d)| d.clone()))
     }
 
     async fn user_of(&self, device_id: &str) -> Result<Option<String>> {
@@ -72,7 +72,7 @@ impl Repo for MemoryRepo {
             .state()
             .users
             .iter()
-            .find(|(_, d)| d == device_id)
+            .find(|(_, d)| d.as_deref() == Some(device_id))
             .map(|(u, _)| u.clone()))
     }
 
@@ -91,7 +91,9 @@ impl Repo for MemoryRepo {
             return Err(Error::AnswerExists);
         }
         if registered.is_none() {
-            state.users.push((user.clone(), device_id.to_string()));
+            state.users.push((user.clone(), Some(device_id.to_string())));
+        } else if let Some((_, device)) = state.users.iter_mut().find(|(u, d)| *u == user && d.is_none()) {
+            *device = Some(device_id.to_string());
         }
         for (question_id, answer) in answers {
             state.answers.push((user.clone(), *question_id, answer.clone()));
@@ -231,6 +233,15 @@ impl Repo for MemoryRepo {
         Ok(())
     }
 
+    async fn reset_device(&self, user: &str) -> Result<bool> {
+        let mut state = self.state();
+        let Some((_, device)) = state.users.iter_mut().find(|(u, _)| prono_api::same_name(u, user)) else {
+            return Ok(false);
+        };
+        *device = None;
+        Ok(true)
+    }
+
     async fn users(&self) -> Result<Vec<String>> {
         Ok(self.state().users.iter().map(|(u, _)| u.clone()).collect())
     }
@@ -304,6 +315,27 @@ mod tests {
                 answer: text("a")
             }]
         );
+    }
+
+    #[tokio::test]
+    async fn a_reset_user_has_no_device_until_the_next_save() {
+        let repo = MemoryRepo::default();
+        assert!(!repo.reset_device("alice").await.unwrap());
+
+        repo.save_answers("Alice Adams", "dev-1", &[(Q1, text("a"))])
+            .await
+            .unwrap();
+        assert!(repo.reset_device("alice adams").await.unwrap());
+        assert_eq!(repo.device_of("Alice Adams").await.unwrap(), None);
+        assert_eq!(repo.user_of("dev-1").await.unwrap(), None);
+        // Still a user, with the answers.
+        assert_eq!(repo.users().await.unwrap(), ["Alice Adams"]);
+        assert_eq!(repo.answers(&question(Q1)).await.unwrap().len(), 1);
+
+        repo.save_answers("Alice Adams", "dev-2", &[(Q2, text("b"))])
+            .await
+            .unwrap();
+        assert_eq!(repo.device_of("Alice Adams").await.unwrap().as_deref(), Some("dev-2"));
     }
 
     #[tokio::test]

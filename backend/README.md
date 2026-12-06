@@ -42,7 +42,7 @@ Errors come back as a JSON string meant for the participant: `400` for an invali
 Enforced in `prono::submit`, with the checks shared with the apps (`prono_api::Submission::validate`):
 
 - A submission answers every question of the survey exactly once, with a valid answer.
-- A name is bound to the device that first submitted for it.
+- A name is bound to the device that first submitted for it, until the administrator resets it (`prono-cli users reset-device <name>`): the name then has no device, and the next device it submits from becomes its device.
 - A device can only be used by one participant.
 - A participant answers a survey once. All answers of a submission are stored in one transaction.
 
@@ -91,7 +91,7 @@ backend has none until one is uploaded. Every survey is opened by its pass phras
 set with `prono-cli surveys pass-phrase`: a participant only gets the surveys whose pass phrase they enter, and a
 survey without one stays closed. Run `install/schema.sql` (or `create_db.sh`) again when upgrading an existing
 database, **before** the new backend starts: it is idempotent, and it strips the `"access"` key that older surveys
-were uploaded with (a definition may not have it any more). The `SurveyAllowedUser` table holds the name lists of the
+were uploaded with (a definition may not have it any more). It also makes `Users.device_id` nullable, which a reset needs (`NOT NULL` before). The `SurveyAllowedUser` table holds the name lists of the
 surveys with `"name_list": true` (set with `prono-cli surveys names`): besides the pass phrase, a submission is only
 accepted from a listed name, else `403` with `"You are not on the list for this survey"`. Names left in that table by
 an earlier version count again as soon as the survey says `"name_list": true`. Its `pass_phrase` column holds every

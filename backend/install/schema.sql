@@ -8,9 +8,12 @@ CREATE TABLE IF NOT EXISTS Users (
     user_id BIGINT AUTO_INCREMENT PRIMARY KEY,
     user_name TEXT NOT NULL,
     email TEXT,
-    device_id VARCHAR(255) NOT NULL UNIQUE,
+    -- `NULL` after `prono-cli users reset-device`: the next device the user submits from becomes theirs.
+    device_id VARCHAR(255) NULL UNIQUE,
     INDEX idx_user_name (user_name(255))
 );
+-- Databases created before the device could be reset have it `NOT NULL`; keeps its `UNIQUE` key.
+ALTER TABLE Users MODIFY device_id VARCHAR(255) NULL;
 
 -- One answer per user and question; the unique key also serves lookups by user.
 CREATE TABLE IF NOT EXISTS AnswerResponse (

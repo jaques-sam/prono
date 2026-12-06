@@ -80,6 +80,13 @@ mod tests {
             })
         );
         assert!(parse(&["users", "delete"]).is_err());
+        assert_eq!(
+            parse(&["users", "reset-device", "alice"]).unwrap(),
+            Some(Commands::Users {
+                action: UserAction::ResetDevice { name: "alice".into() }
+            })
+        );
+        assert!(parse(&["users", "reset-device"]).is_err());
     }
 
     #[test]

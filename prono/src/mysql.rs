@@ -50,12 +50,13 @@ fn connect_error(config: &DbConfig, err: &sqlx::Error) -> Error {
 #[async_trait]
 impl Repo for MysqlRepo {
     async fn device_of(&self, user: &str) -> Result<Option<String>> {
-        Ok(
+        // `NULL` after a reset, like a user that does not exist.
+        let device: Option<Option<String>> =
             sqlx::query_scalar("SELECT device_id FROM Users WHERE user_name = ? LIMIT 1")
                 .bind(user)
                 .fetch_optional(&self.pool)
-                .await?,
-        )
+                .await?;
+        Ok(device.flatten())
     }
 
     async fn user_of(&self, device_id: &str) -> Result<Option<String>> {
@@ -71,11 +72,20 @@ impl Repo for MysqlRepo {
         // Dropping the transaction on an early return rolls it back.
         let mut tx = self.pool.begin().await?;
 
-        let existing: Option<i64> = sqlx::query_scalar("SELECT user_id FROM Users WHERE user_name = ? LIMIT 1")
-            .bind(user)
-            .fetch_optional(&mut *tx)
-            .await?;
-        let user_id = if let Some(id) = existing {
+        let existing: Option<(i64, Option<String>)> =
+            sqlx::query_as("SELECT user_id, device_id FROM Users WHERE user_name = ? LIMIT 1")
+                .bind(user)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let user_id = if let Some((id, device)) = existing {
+            if device.is_none() {
+                // Reset: the device it answers from is theirs from now on.
+                sqlx::query("UPDATE Users SET device_id = ? WHERE user_id = ?")
+                    .bind(device_id)
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
             id
         } else {
             let inserted = sqlx::query("INSERT INTO Users (user_name, device_id) VALUES (?, ?)")
@@ -277,6 +287,24 @@ impl Repo for MysqlRepo {
         .await?;
         info!("Stored the definition of survey {survey_id}");
         Ok(())
+    }
+
+    async fn reset_device(&self, user: &str) -> Result<bool> {
+        // `rows_affected` of an `UPDATE` skips rows it leaves unchanged, so
+        // look the user up first.
+        let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM Users WHERE user_name = ? LIMIT 1")
+            .bind(user)
+            .fetch_optional(&self.pool)
+            .await?;
+        if exists.is_none() {
+            return Ok(false);
+        }
+        sqlx::query("UPDATE Users SET device_id = NULL WHERE user_name = ?")
+            .bind(user)
+            .execute(&self.pool)
+            .await?;
+        info!("Reset the device of user '{user}'");
+        Ok(true)
     }
 
     async fn users(&self) -> Result<Vec<String>> {

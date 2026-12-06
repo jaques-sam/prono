@@ -825,6 +825,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_reset_name_is_bound_to_the_next_device_it_submits_from() {
+        let repo = repo().await;
+        allow_user(&repo, COURSE_ID, "Alice", "Adams").await.unwrap();
+        submit(&repo, SURVEY_ID, "dev-1", &submission("Alice Adams"))
+            .await
+            .unwrap();
+        assert!(repo.reset_device("Alice Adams").await.unwrap());
+
+        // Nobody is bound anymore: any device may enter and submit.
+        let alice = entry("Alice Adams", COURSE_PASS_PHRASE);
+        for device in ["dev-1", "dev-2"] {
+            assert!(!bound_elsewhere(&repo, device, "Alice Adams").await.unwrap());
+        }
+        enter(&repo, COURSE_ID, "dev-2", &alice).await.unwrap();
+        submit(&repo, COURSE_ID, "dev-2", &course_submission("Alice Adams"))
+            .await
+            .unwrap();
+
+        // From then on it is bound to that one, and the old device is free.
+        assert!(bound_elsewhere(&repo, "dev-1", "Alice Adams").await.unwrap());
+        allow_user(&repo, COURSE_ID, "Bob", "Ray").await.unwrap();
+        submit(&repo, COURSE_ID, "dev-1", &course_submission("Bob Ray"))
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_reset_name_does_not_take_the_device_of_another_participant() {
+        let repo = repo().await;
+        allow_user(&repo, COURSE_ID, "Alice", "Adams").await.unwrap();
+        submit(&repo, SURVEY_ID, "dev-1", &submission("Alice Adams"))
+            .await
+            .unwrap();
+        submit(&repo, SURVEY_ID, "dev-2", &submission("Bob Ray")).await.unwrap();
+        repo.reset_device("Alice Adams").await.unwrap();
+
+        let err = submit(&repo, COURSE_ID, "dev-2", &course_submission("Alice Adams"))
+            .await
+            .unwrap_err();
+        assert_eq!(err, Error::DeviceInUse);
+        assert_eq!(repo.device_of("Alice Adams").await.unwrap(), None);
+    }
+
+    #[tokio::test]
     async fn device_is_bound_to_one_participant() {
         let repo = repo().await;
         submit(&repo, SURVEY_ID, "dev-1", &submission("alice")).await.unwrap();

@@ -1181,6 +1181,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_scored_survey_can_keep_its_answers_private_but_still_ranks_everybody() {
+        let repo = MemoryRepo::default();
+        let private_quiz = QUIZ.replace(
+            r#""description": "A quiz","#,
+            r#""description": "A quiz", "private_results": true,"#,
+        );
+        let quiz = upload_survey(&repo, &private_quiz).await.unwrap();
+        assert!(quiz.scored && quiz.private_results);
+        repo.set_pass_phrase(quiz.id, PASS_PHRASE).await.unwrap();
+        for (user, device, capital) in [("Ann", "dev-1", "Brussels"), ("Bob", "dev-2", "Paris")] {
+            let answers = [Answer::Text(capital.into()), Answer::Poll("Rust".into())];
+            let submission = Submission::new(user, &quiz, &answers).with_pass_phrase(PASS_PHRASE);
+            submit(&repo, quiz.id, device, &submission).await.unwrap();
+        }
+
+        assert_eq!(
+            users(&visible_results(&repo, quiz.id, Some("dev-2")).await.unwrap()),
+            ["Bob"]
+        );
+        let own = own_results(&repo, quiz.id, &entry("Ann", PASS_PHRASE)).await.unwrap();
+        assert_eq!(users(&own), ["Ann"]);
+        let ranking: Vec<_> = scores(&repo, quiz.id)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|s| (s.user, s.points))
+            .collect();
+        assert_eq!(ranking, [("Ann".into(), 2), ("Bob".into(), 1)]);
+    }
+
+    #[tokio::test]
     async fn scores_need_a_scored_survey() {
         let repo = repo().await;
         let err = scores(&repo, SURVEY_ID).await.unwrap_err();

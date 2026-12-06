@@ -30,7 +30,7 @@
 //! (generated when the name is put on the list) instead of the survey's shared one, so nobody can pose as
 //! somebody else. `private_results` is optional (`false`):
 //! when `true`, the results show each participant only their own answers, not
-//! everybody's (not for a scored survey). `possible_answers` is for `poll` questions only, and so is `other_label`:
+//! everybody's (the ranking of a scored survey still shows everybody's score). `possible_answers` is for `poll` questions only, and so is `other_label`:
 //! the name of the free answer, "Other" when left out. `answer_optional` (`false`) is for `text` and
 //! `poll` questions: the participant may leave the answer blank. `multiline` (`false`) is for `text` questions: a bigger, wrapping input field. A `correct_answer`
 //! makes the survey scored, and then every question needs one.
@@ -243,11 +243,6 @@ impl Survey {
                 "personal_pass_phrases belong to the names on a list, so they need a name_list",
             ));
         }
-        if file.private_results && with_answer != 0 {
-            return Err(serde_json::Error::custom(
-                "a scored survey ranks everybody, so its results cannot be private_results",
-            ));
-        }
         Ok(Survey {
             id: file.survey_id,
             title,
@@ -400,7 +395,8 @@ mod tests {
 
         let scored = r#"{"question": "Q?", "answer_type": "text", "correct_answer": "A"}"#;
         assert!(with("", scored).unwrap().scored);
-        assert!(with(r#""private_results": true,"#, scored).is_err());
+        let private_and_scored = with(r#""private_results": true,"#, scored).unwrap();
+        assert!(private_and_scored.scored && private_and_scored.private_results);
     }
 
     #[test]

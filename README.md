@@ -92,8 +92,8 @@ cargo run --bin prono-cli -- surveys upload my_survey.json
   participant only their own answers, not everybody's. The backend enforces it: the app asks for them with the
   participant's name and the survey's pass phrase (and name list), so they can be seen on any device, and the
   backend refuses a request without those (`403`). The older results request only gets the answers of the
-  participant registered on the calling device, and nothing without a device. Not for scored surveys, whose ranking
-  shows everybody.
+  participant registered on the calling device, and nothing without a device. A scored survey can have it too: the
+  ranking still shows everybody's score, but only the participant's own answers are shown.
 - `link` is optional; `possible_answers` is for `poll` questions only. So is `other_label`, the name of the free
   answer next to the options (default: `Other`), for questions where that does not fit.
 - `answer_optional` (default `false`), for `text` and `poll` questions only: with `"answer_optional": true` the

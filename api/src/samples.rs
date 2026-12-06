@@ -1,12 +1,12 @@
-//! The surveys shipped in `api/surveys/`, as fixtures for tests. They are
+//! The surveys shipped in `surveys/`, as fixtures for tests. They are
 //! uploaded to a backend with `prono-cli`, never compiled into a binary.
 
 use crate::{Answer, AnswerKind, Question, Survey};
 
 /// The definition of [`starship`].
-pub const STARSHIP_JSON: &str = include_str!("../surveys/spacex_starship.json");
+pub const STARSHIP_JSON: &str = include_str!("../../surveys/spacex_starship.json");
 /// The definition of [`course`].
-pub const COURSE_JSON: &str = include_str!("../surveys/rust_course.json");
+pub const COURSE_JSON: &str = include_str!("../../surveys/rust_course.json");
 
 /// The definition of [`personal`], only a fixture: not shipped.
 pub const PERSONAL_JSON: &str = r#"{

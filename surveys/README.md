@@ -1,0 +1,29 @@
+# Surveys
+
+Example survey definitions. They are **not** part of any binary: production code never reads this folder. Surveys live
+in the backend's database and are uploaded with `prono-cli`, see
+[Adding a questionnaire](../README.md#adding-a-questionnaire):
+
+```sh
+cargo run --bin prono-cli -- surveys upload surveys/rust_course.json
+```
+
+Uploading replaces the survey with the same `survey_id`. A survey stays closed until a pass phrase is set
+(`prono-cli surveys pass-phrase <survey id> <phrase>`).
+
+The format is documented in `api/src/definition.rs`.
+
+## Files
+
+| File                     | `survey_id` | What it shows                                                              |
+|--------------------------|-------------|----------------------------------------------------------------------------|
+| `spacex_starship.json`   | 1           | A minimal survey with date predictions                                     |
+| `rust_course.json`       | 2           | A scored survey (every question has a `correct_answer`)                    |
+| `test_all_features.json` | 3           | Every answer type, a `link`, a `name_list` and correct answers             |
+
+## Tests
+
+`spacex_starship.json` and `rust_course.json` are also compiled into the tests of every crate, through the `samples`
+feature of `prono_api` (`api/src/samples.rs`, only a dev-dependency), and `e2e/e2e.py` reads `spacex_starship.json`.
+Changing those two means checking the tests, in particular `existing_question_ids_are_stable`: stored answers
+reference the question ids, which hash the question text and answer kind.

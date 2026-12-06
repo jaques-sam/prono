@@ -36,7 +36,7 @@ flowchart TB
 
 | Crate | Role |
 | --- | --- |
-| `api` (`prono_api`) | The model every binary shares: `Survey` and how it is defined (`Survey::from_json`), `Answer`, the validation rules and the REST contract. Compiles to wasm. `api/surveys/*.json` are example definitions, not part of any binary. |
+| `api` (`prono_api`) | The model every binary shares: `Survey` and how it is defined (`Survey::from_json`), `Answer`, the validation rules and the REST contract. Compiles to wasm. The example definitions in [`surveys/`](surveys/README.md) are not part of any binary. |
 | `prono` | Server-side core: the use cases (`upload_survey`, `submit`, `results`, `scores`), the `Repo` trait with its MySQL and in-memory implementations, and the database config. |
 | `backend` | `actix-web` REST server around `prono`. |
 | `app` | egui app for desktop and web. Both talk to the backend over REST; the UI only draws a small state machine (`app/src/state.rs`). |

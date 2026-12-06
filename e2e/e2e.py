@@ -189,7 +189,7 @@ def question_ids():
     """Question ids in survey order: UUIDv5(DNS, text + kind), see api/src/catalog.rs."""
     import uuid
 
-    with open(os.path.join(SRC, "api", "surveys", "spacex_starship.json")) as f:
+    with open(os.path.join(SRC, "surveys", "spacex_starship.json")) as f:
         survey = json.load(f)
     assert survey["survey_id"] == 1
     kinds = {"prediction_date": "PredictionDate", "text": "Text"}
@@ -553,7 +553,7 @@ def main():
 
         # ---------------------------------------------------------------- text answers
         with Feature("13. text answers") as f:
-            f.not_verifiable("the only survey in the catalog (api/surveys/spacex_starship.json) has date questions only; "
+            f.not_verifiable("the only survey in the catalog (surveys/spacex_starship.json) has date questions only; "
                              "no text input exists in the UI to drive (covered by Rust unit tests)")
 
         # ---------------------------------------------------------------- backend down

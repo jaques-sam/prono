@@ -42,6 +42,22 @@
             "answer_type": "poll",
             "possible_answers": ["Margherita 🍅", "Pepperoni", "Funghi", "Hawaii 🍍", "Quattro formaggi", "None, I don't like pizza 😪"],
             "correct_answer": "Margherita 🍅"
+        },
+        {
+            "question": "Which mechanism frees the memory of a value at the end of its scope, without a garbage collector?",
+            "answer_type": "poll",
+            "possible_answers": [
+                "Ownership: the value is dropped at the end of its scope, decided by the compiler",
+                "A tracing garbage collector that runs whenever the heap is full",
+                "Reference counting on every single value, like Python does",
+                "Manual `free` calls that the compiler only checks are present"
+            ],
+            "correct_answer": "Ownership: the value is dropped at the end of its scope, decided by the compiler"
+        },
+        {
+            "question": "The string `\"héllo\"` has 5 characters, but `\"héllo\".len()` returns more\nbecause it counts bytes, not characters. Which number? (digits)",
+            "answer_type": "text",
+            "correct_answer": "6"
         }
     ]
 }

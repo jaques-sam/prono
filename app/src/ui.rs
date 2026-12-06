@@ -4,6 +4,7 @@
 use egui::{FontId, RichText, TextEdit};
 use prono_api::{Answer, AnswerKind, PREDICTION_YEARS, Question, Results, Score, Survey};
 
+use crate::code::{Emphasis, formatted};
 use crate::state::{Action, CAN_RESET, Phase, State};
 use crate::{background, poll, timeline};
 
@@ -222,7 +223,7 @@ fn answering(ui: &mut egui::Ui, survey: &Survey, answers: &mut [Answer], busy: b
     {
         if is_stacked(run[0].0) {
             for (question, answer) in run {
-                ui.label(question_label(question));
+                ui.label(formatted(ui, &question_label(question), Emphasis::Plain));
                 answer_input(ui, question, answer);
                 ui.separator();
             }
@@ -232,7 +233,7 @@ fn answering(ui: &mut egui::Ui, survey: &Survey, answers: &mut [Answer], busy: b
                 .striped(true)
                 .show(ui, |ui| {
                     for (question, answer) in run {
-                        ui.label(question_label(question));
+                        ui.label(formatted(ui, &question_label(question), Emphasis::Plain));
                         answer_input(ui, question, answer);
                         ui.end_row();
                     }
@@ -371,7 +372,7 @@ fn done(
     };
     egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
         for question in &survey.questions {
-            ui.strong(&question.text);
+            ui.label(formatted(ui, &question.text, Emphasis::Strong));
             let answers = results.get(&question.id).map_or(&[][..], Vec::as_slice);
             if answers.is_empty() {
                 ui.label("No answers yet");

@@ -2,7 +2,9 @@ use cucumber::{given, then, when};
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable as _;
 
-use crate::fake_backend::{LONG_OPTION, LONG_QUESTION, LONG_TITLE, PASS_PHRASE, SHORT_QUESTION};
+use crate::fake_backend::{
+    CODE_OPTION, CODE_QUESTION, LONG_OPTION, LONG_QUESTION, LONG_TITLE, PASS_PHRASE, SHORT_QUESTION,
+};
 use crate::world::World;
 
 #[given(expr = "I answer the long-question survey as {string}")]
@@ -54,4 +56,26 @@ fn nothing_cut_off(world: &mut World) {
             node.rect()
         );
     }
+}
+
+#[then("the code in a question is shown without its backticks")]
+fn code_without_backticks(world: &mut World) {
+    let shown = CODE_QUESTION.replace('`', "");
+    assert!(world.shows(&shown), "no question \"{shown}\"");
+    assert!(
+        !world.shows(CODE_QUESTION),
+        "the backticks of \"{CODE_QUESTION}\" are shown"
+    );
+}
+
+#[then("the code in an option is shown without its backticks")]
+fn option_code_without_backticks(world: &mut World) {
+    let shown = CODE_OPTION.replace('`', "");
+    assert!(
+        world
+            .harness
+            .query_by_role_and_label(Role::RadioButton, &shown)
+            .is_some(),
+        "no option \"{shown}\""
+    );
 }

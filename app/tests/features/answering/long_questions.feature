@@ -17,3 +17,11 @@ Feature: Long questions
   Scenario: The options of a long question stay in the window
     When I answer the long-question survey as "Sam Smith"
     Then every option is fully visible
+
+  Scenario: Code in a question is formatted as code
+    When I answer the long-question survey as "Sam Smith"
+    Then the code in a question is shown without its backticks
+
+  Scenario: Code in an option is formatted as code
+    When I answer the long-question survey as "Sam Smith"
+    Then the code in an option is shown without its backticks

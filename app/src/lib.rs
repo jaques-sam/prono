@@ -8,6 +8,7 @@
 
 pub mod background;
 pub mod client;
+pub mod code;
 pub mod poll;
 pub mod state;
 pub mod timeline;

@@ -4,8 +4,10 @@
 
 use std::collections::HashSet;
 
-use egui::{CornerRadius, Id, RichText, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Vec2};
+use egui::{CornerRadius, Id, Sense, Stroke, StrokeKind, TextStyle, TextWrapMode, Vec2};
 use prono_api::{Question, UserAnswer};
+
+use crate::code::{Emphasis, formatted};
 
 /// The widest part of the row the labels may take.
 const MAX_LABEL_SHARE: f32 = 0.4;
@@ -116,12 +118,19 @@ pub fn input(ui: &mut egui::Ui, question: &Question, answer: &mut String) {
 
     ui.vertical(|ui| {
         for option in &question.possible_answers {
-            if ui.radio(!other && answer == option, option).clicked() {
+            if ui
+                .radio(!other && answer == option, formatted(ui, option, Emphasis::Plain))
+                .clicked()
+            {
                 answer.clone_from(option);
                 other = false;
             }
         }
-        if ui.radio(other, question.other_label()).clicked() && !other {
+        if ui
+            .radio(other, formatted(ui, question.other_label(), Emphasis::Plain))
+            .clicked()
+            && !other
+        {
             answer.clear();
             other = true;
         }
@@ -156,9 +165,8 @@ pub fn draw(ui: &mut egui::Ui, rows: &[Row]) {
     let label_galleys: Vec<_> = rows
         .iter()
         .map(|row| {
-            let text = RichText::new(row.label());
-            let text = if row.other { text.italics() } else { text };
-            egui::WidgetText::from(text).into_galley(
+            let emphasis = if row.other { Emphasis::Italic } else { Emphasis::Plain };
+            egui::WidgetText::from(formatted(ui, &row.label(), emphasis)).into_galley(
                 ui,
                 Some(TextWrapMode::Truncate),
                 width * MAX_LABEL_SHARE,

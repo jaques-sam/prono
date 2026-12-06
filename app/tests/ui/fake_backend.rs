@@ -68,6 +68,10 @@ pub const LONG_QUESTION: &str =
 pub const LONG_OPTION: &str = "Ownership, decided by the compiler at the end of the scope";
 /// A short question, that keeps its options next to it.
 pub const SHORT_QUESTION: &str = "Is Pluto a planet?";
+/// An option with code in it: the backticks mark it, and are not shown.
+pub const CODE_OPTION: &str = "Manual `free` calls that the compiler only checks are present";
+/// A question with code in it: the backticks mark it, and are not shown.
+pub const CODE_QUESTION: &str = "What does `Vec::new()` allocate?";
 const LONG_JSON: &str = r#"{
     "survey_id": 7,
     "title": "Long questions",
@@ -81,7 +85,8 @@ const LONG_JSON: &str = r#"{
              "A tracing garbage collector that runs whenever the heap is full",
              "Manual `free` calls that the compiler only checks are present"
          ]},
-        {"question": "Which crate gives Rust a single\nframework for desktop and web apps?", "answer_type": "text"}
+        {"question": "Which crate gives Rust a single\nframework for desktop and web apps?", "answer_type": "text"},
+        {"question": "What does `Vec::new()` allocate?", "answer_type": "text"}
     ]
 }"#;
 

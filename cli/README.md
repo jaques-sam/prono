@@ -29,6 +29,10 @@ It has the following functionality:
   - `surveys names allow ... --email <address>` and `surveys names email <survey id> <first name> <last name>
     [<address>]`: the e-mail address of a name on a list, where an invitation can be sent (without an address,
     `email` removes it); `show` lists them, with whether and when they were invited
+  - `surveys names copy <from survey id> <survey id>`: puts everybody on the name list of the first survey on that of
+    the second (both need `"name_list": true`), with their e-mail addresses but without their invitations; they get
+    a new personal pass phrase, which is told for a survey with `"personal_pass_phrases": true`. Names already on the
+    list stay as they are, so it can be repeated
   - `surveys names invite <survey id> [<first name> <last name>]`: e-mails an invitation from
     `noreply@kr8ium.com`, with the link (`https://kr8ium.com/survey/`), the name to enter and the pass phrase (the
     personal one, or else the survey's), to every listed name that has an e-mail address and no invitation yet; or to

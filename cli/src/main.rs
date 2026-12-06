@@ -180,6 +180,22 @@ mod tests {
     }
 
     #[test]
+    fn parse_copying_a_name_list() {
+        assert_eq!(
+            parse(&["surveys", "names", "copy", "2", "6"]).unwrap(),
+            Some(Commands::Surveys {
+                action: SurveyAction::Names {
+                    action: NameAction::Copy {
+                        from_survey_id: 2,
+                        survey_id: 6,
+                    }
+                }
+            })
+        );
+        assert!(parse(&["surveys", "names", "copy", "2"]).is_err());
+    }
+
+    #[test]
     fn parse_surveys() {
         assert_eq!(
             parse(&["surveys", "list"]).unwrap(),

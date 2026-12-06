@@ -122,6 +122,7 @@ async fn name_list_action(repo: &dyn Repo, prompt: &mut impl Prompt) -> Option<N
             "Add a name",
             "Set the e-mail address of a name",
             "Send invitations by e-mail",
+            "Copy the names of another survey",
             "Remove a name",
         ],
     )? {
@@ -148,6 +149,7 @@ async fn name_list_action(repo: &dyn Repo, prompt: &mut impl Prompt) -> Option<N
             })
         }
         3 => invite_action(repo, prompt, survey_id).await,
+        4 => copy_action(repo, prompt, survey_id).await,
         _ => {
             let listed = pick_listed(repo, prompt, survey_id, "Remove which name?").await?;
             Some(NameAction::Disallow {
@@ -157,6 +159,22 @@ async fn name_list_action(repo: &dyn Repo, prompt: &mut impl Prompt) -> Option<N
             })
         }
     }
+}
+
+/// Asks whose name list to copy onto that of survey `survey_id`, and to confirm.
+async fn copy_action(repo: &dyn Repo, prompt: &mut impl Prompt, survey_id: u64) -> Option<NameAction> {
+    let from = pick_survey(repo, prompt, "Copy the names of which survey?", |survey| {
+        survey.name_list && survey.id != survey_id
+    })
+    .await?;
+    let question = format!(
+        "Put everybody on the list of survey {} on the list of survey {survey_id}?",
+        from.id
+    );
+    prompt.confirm(&question).then_some(NameAction::Copy {
+        from_survey_id: from.id,
+        survey_id,
+    })
 }
 
 /// Asks whom to invite to survey `survey_id`, and to confirm: e-mail cannot
@@ -612,6 +630,7 @@ mod tests {
                 "Add a name",
                 "Set the e-mail address of a name",
                 "Send invitations by e-mail",
+                "Copy the names of another survey",
                 "Remove a name"
             ]
         );
@@ -626,6 +645,45 @@ mod tests {
                 "Nobody is on the list of survey 2.",
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_name_list_is_copied_from_another_survey_after_confirming() {
+        let repo = MemoryRepo::with_surveys([samples::STARSHIP_JSON, samples::COURSE_JSON, samples::PERSONAL_JSON]);
+        prono::allow_user(&repo, 2, "Ada", "Lovelace").await.unwrap();
+        let copy = || [Pick("name list"), Pick("Team day"), Pick("Copy")];
+
+        // Declined, or left halfway: nothing is copied.
+        let declined = copy().into_iter().chain([Pick("Rust course"), No]);
+        let halfway = copy().into_iter().chain([Back]);
+        let script = navigate(
+            &repo,
+            [Pick("Surveys")]
+                .into_iter()
+                .chain(declined)
+                .chain(halfway)
+                .chain([Back, Back]),
+        )
+        .await;
+        assert_eq!(script.shown, Vec::<String>::new());
+        // Only the other surveys with a name list are offered as a source.
+        assert_eq!(script.menus[4], ["2: Rust course (4 questions)"]);
+        assert_eq!(repo.allowed_users(6).await.unwrap(), Vec::new());
+
+        let script = navigate(
+            &repo,
+            [Pick("Surveys")]
+                .into_iter()
+                .chain(copy())
+                .chain([Pick("Rust course"), Yes, Back, Back]),
+        )
+        .await;
+        assert!(
+            script.shown[0].starts_with("1 name(s) copied from survey 2 to survey 6"),
+            "{:?}",
+            script.shown
+        );
+        assert_eq!(repo.allowed_users(6).await.unwrap().len(), 1);
     }
 
     #[tokio::test]

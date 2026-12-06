@@ -4,7 +4,7 @@
 use std::iter::once;
 
 use prono::{ListedName, Repo};
-use prono_api::{Answer, Question, Results, Survey, check_name_parts};
+use prono_api::{Answer, Question, Results, Survey, check_name_parts, same_name};
 
 use crate::commands::{Commands, NameAction, SurveyAction, UserAction};
 use crate::mail::{Mail, Mailer, SURVEY_URL};
@@ -162,6 +162,10 @@ async fn names(repo: &dyn Repo, mailer: &dyn Mailer, action: NameAction) -> Resu
             first_name,
             last_name,
         } => invite(repo, mailer, survey_id, first_name.zip(last_name)).await,
+        NameAction::Copy {
+            from_survey_id,
+            survey_id,
+        } => copy_names(repo, from_survey_id, survey_id).await,
         NameAction::Disallow {
             survey_id,
             first_name,
@@ -183,6 +187,59 @@ async fn names(repo: &dyn Repo, mailer: &dyn Mailer, action: NameAction) -> Resu
             Ok(lines(names.iter().map(|listed| describe_listed(&survey, listed))))
         }
     }
+}
+
+/// Puts every name on the list of survey `from_survey_id` on that of survey
+/// `survey_id`, with its e-mail address. A name already there is left alone;
+/// the others get a pass phrase of their own, and no invitation yet.
+async fn copy_names(repo: &dyn Repo, from_survey_id: u64, survey_id: u64) -> Result<String, String> {
+    if from_survey_id == survey_id {
+        return Err("a list cannot be copied onto itself".into());
+    }
+    require_name_list(repo, from_survey_id).await?;
+    let survey = require_name_list(repo, survey_id).await?;
+    let source = repo.allowed_users(from_survey_id).await.map_err(|e| e.to_string())?;
+    if source.is_empty() {
+        return Err(format!("Nobody is on the list of survey {from_survey_id}."));
+    }
+    let present = repo.allowed_users(survey_id).await.map_err(|e| e.to_string())?;
+    let (already, new): (Vec<_>, Vec<_>) = source.into_iter().partition(|listed| {
+        present
+            .iter()
+            .any(|there| same_name(&there.full_name(), &listed.full_name()))
+    });
+    let mut added = Vec::new();
+    for listed in &new {
+        prono::allow_user(repo, survey_id, &listed.first_name, &listed.last_name)
+            .await
+            .map_err(|e| format!("{e} ('{}', survey {survey_id})", listed.full_name()))?;
+        if listed.email.is_some() {
+            prono::set_email(
+                repo,
+                survey_id,
+                &listed.first_name,
+                &listed.last_name,
+                listed.email.as_deref(),
+            )
+            .await
+            .map_err(|e| format!("{e} ('{}', survey {survey_id})", listed.full_name()))?;
+        }
+        added.push(listed.full_name());
+    }
+    let mut report = format!(
+        "{} name(s) copied from survey {from_survey_id} to survey {survey_id}, {} already on it.",
+        new.len(),
+        already.len()
+    );
+    if survey.personal_pass_phrases && !new.is_empty() {
+        let copied = repo.allowed_users(survey_id).await.map_err(|e| e.to_string())?;
+        let passed = copied
+            .iter()
+            .filter(|listed| added.iter().any(|name| same_name(name, &listed.full_name())))
+            .map(|listed| describe_listed(&survey, listed));
+        report = format!("{report}\n{}", lines(passed));
+    }
+    Ok(report)
 }
 
 /// E-mails an invitation to survey `survey_id` to `name`, or to every name
@@ -616,6 +673,66 @@ mod tests {
             err(&repo, email(1, "Ada", "Lovelace", None))
                 .await
                 .contains("no name list")
+        );
+    }
+
+    fn copy(from_survey_id: u64, survey_id: u64) -> Commands {
+        names(NameAction::Copy {
+            from_survey_id,
+            survey_id,
+        })
+    }
+
+    #[tokio::test]
+    async fn a_name_list_is_copied_to_another_survey() {
+        let repo = MemoryRepo::with_surveys([samples::STARSHIP_JSON, samples::COURSE_JSON, samples::PERSONAL_JSON]);
+        let with_email = NameAction::Allow {
+            survey_id: 2,
+            first_name: "Ada".into(),
+            last_name: "Lovelace".into(),
+            email: Some("ada@example.org".into()),
+        };
+        ok(&repo, names(with_email)).await;
+        ok(&repo, allow(2, "Bob", "Ray")).await;
+        ok(&repo, allow(6, "bob", "RAY")).await;
+        let invited = chrono::Utc::now();
+        repo.mark_invited(2, "Ada", "Lovelace", invited).await.unwrap();
+        let bobs_phrase = pass_phrase_of(&repo, "RAY").await;
+
+        let report = ok(&repo, copy(2, 6)).await;
+        assert!(
+            report.starts_with("1 name(s) copied from survey 2 to survey 6, 1 already on it.\nAda Lovelace <ada@example.org> [not invited]: "),
+            "{report}"
+        );
+        let listed = repo.allowed_users(6).await.unwrap();
+        let labels: Vec<_> = listed.iter().map(ListedName::full_name).collect();
+        assert_eq!(labels, ["Ada Lovelace", "bob RAY"]);
+        // The name already there is untouched; the new one has its own pass phrase, and no invitation.
+        assert_eq!(pass_phrase_of(&repo, "RAY").await, bobs_phrase);
+        assert_eq!(listed[0].invited_at, None);
+        assert_ne!(
+            listed[0].pass_phrase,
+            repo.allowed_users(2).await.unwrap()[0].pass_phrase
+        );
+
+        // Again: nothing new.
+        assert_eq!(
+            ok(&repo, copy(2, 6)).await,
+            "0 name(s) copied from survey 2 to survey 6, 2 already on it."
+        );
+    }
+
+    #[tokio::test]
+    async fn a_name_list_is_only_copied_between_different_surveys_with_one() {
+        let repo = MemoryRepo::with_surveys([samples::STARSHIP_JSON, samples::COURSE_JSON, samples::PERSONAL_JSON]);
+        assert!(err(&repo, copy(2, 2)).await.contains("onto itself"));
+        assert!(err(&repo, copy(1, 2)).await.contains("survey 1 has no name list"));
+        assert!(err(&repo, copy(2, 1)).await.contains("survey 1 has no name list"));
+        assert!(err(&repo, copy(2, 9)).await.contains("Unknown survey"));
+        assert!(
+            err(&repo, copy(2, 6))
+                .await
+                .contains("Nobody is on the list of survey 2")
         );
     }
 

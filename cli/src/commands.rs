@@ -75,6 +75,14 @@ pub enum NameAction {
         first_name: Option<String>,
         last_name: Option<String>,
     },
+    /// Put everybody on the name list of one survey on that of another (with their e-mail
+    /// addresses, not their invitations); names already there stay as they are
+    Copy {
+        /// The survey whose list is copied
+        from_survey_id: u64,
+        /// The survey whose list gets the names
+        survey_id: u64,
+    },
     /// Take a participant off the name list of a survey
     Disallow {
         survey_id: u64,

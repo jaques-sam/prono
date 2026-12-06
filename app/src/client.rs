@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use prono_api::{API_KEY, DEVICE_ID_HEADER, Entry, Results, Score, Submission, Survey};
+use prono_api::{API_KEY, CorrectAnswers, DEVICE_ID_HEADER, Entry, Results, Score, Submission, Survey};
 
 pub const PROD_URL: &str = "https://prono.samagali.myds.me";
 #[cfg(target_arch = "wasm32")]
@@ -22,6 +22,9 @@ pub trait Backend {
     fn own_results(&self, survey_id: u64, entry: &Entry) -> Pending<Results>;
     /// The scores of a scored survey, best first.
     fn scores(&self, survey_id: u64) -> Pending<Vec<Score>>;
+    /// The correct answers of a scored survey, which the backend only gives
+    /// to `entry`'s participant once they answered it.
+    fn correct_answers(&self, survey_id: u64, entry: &Entry) -> Pending<CorrectAnswers>;
     /// Whether `user` (the full name) filled in a survey from another device,
     /// the only one it can use.
     fn bound_elsewhere(&self, user: &str) -> Pending<bool>;
@@ -141,6 +144,13 @@ impl Backend for HttpBackend {
             ehttp::Request::get(self.url(&prono_api::scores_path(survey_id))),
             parse_json,
         )
+    }
+
+    fn correct_answers(&self, survey_id: u64, entry: &Entry) -> Pending<CorrectAnswers> {
+        match ehttp::Request::post_json(self.url(&prono_api::correct_answers_path(survey_id)), entry) {
+            Ok(request) => self.send(self.authorized(request), parse_json),
+            Err(err) => Pending::ready(Err(err.to_string())),
+        }
     }
 
     fn bound_elsewhere(&self, user: &str) -> Pending<bool> {

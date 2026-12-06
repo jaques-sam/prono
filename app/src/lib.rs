@@ -13,6 +13,7 @@ pub mod poll;
 pub mod state;
 pub mod timeline;
 pub mod ui;
+pub mod verdict;
 
 /// Runs one frame: takes in finished requests, draws the app, and applies
 /// what the participant asked for.

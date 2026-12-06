@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use prono_api::{Answer, Entry, Invalid, Results, Score, Submission, Survey};
+use prono_api::{Answer, CorrectAnswers, Entry, Invalid, Results, Score, Submission, Survey};
 use serde::{Deserialize, Serialize};
 
 use crate::client::{Backend, Pending};
@@ -72,6 +72,10 @@ pub struct State {
     /// The scores of a scored survey, once fetched.
     #[serde(skip)]
     pub scores: Option<Vec<Score>>,
+    /// The correct answers of a scored survey, once fetched: the backend only
+    /// gives them to a participant who answered.
+    #[serde(skip)]
+    pub correct_answers: Option<CorrectAnswers>,
     /// Shown to the participant until dismissed.
     #[serde(skip)]
     pub error: Option<String>,
@@ -114,6 +118,7 @@ enum Request {
     Submit(Pending<()>),
     Results(Pending<Results>),
     Scores(Pending<Vec<Score>>),
+    CorrectAnswers(Pending<CorrectAnswers>),
 }
 
 /// Finding out, while the name is typed, whether it filled in a survey from
@@ -200,6 +205,7 @@ impl State {
         self.phase = Phase::Start;
         self.results = None;
         self.scores = None;
+        self.correct_answers = None;
         self.request = None;
         self.earlier = None;
     }
@@ -230,6 +236,7 @@ impl State {
                         self.phase = Phase::Done { survey };
                         self.results = None;
                         self.scores = None;
+                        self.correct_answers = None;
                     }
                     other => self.phase = other,
                 },
@@ -245,11 +252,16 @@ impl State {
                 Some(Ok(scores)) => self.scores = Some(scores),
                 Some(Err(err)) => self.error = Some(err),
             },
+            Some(Request::CorrectAnswers(pending)) => match pending.take() {
+                None => self.request = Some(Request::CorrectAnswers(pending)),
+                Some(Ok(correct)) => self.correct_answers = Some(correct),
+                Some(Err(err)) => self.error = Some(err),
+            },
             None => {}
         }
 
         // After an error, wait until it is dismissed before retrying. The
-        // scores of a scored survey follow the results.
+        // scores and the correct answers of a scored survey follow the results.
         if let Phase::Done { survey } = &self.phase
             && self.request.is_none()
             && self.error.is_none()
@@ -260,6 +272,9 @@ impl State {
                 self.request = Some(Request::Results(pending));
             } else if survey.scored && self.scores.is_none() {
                 self.request = Some(Request::Scores(backend.scores(survey.id)));
+            } else if survey.scored && self.correct_answers.is_none() {
+                let entry = self.entry(self.full_name().unwrap_or_default());
+                self.request = Some(Request::CorrectAnswers(backend.correct_answers(survey.id, &entry)));
             }
         }
     }
@@ -524,6 +539,10 @@ mod tests {
         /// What `scores` returns, or never answers if `None`.
         scores_answer: Option<Result<Vec<Score>, String>>,
         scores_requests: Cell<usize>,
+        /// What `correct_answers` returns, or never answers if `None`.
+        correct_answer: Option<Result<CorrectAnswers, String>>,
+        /// The survey and the entry of each request for correct answers, in order.
+        correct_requests: RefCell<Vec<(u64, Entry)>>,
         /// What `bound_elsewhere` returns, or never answers if `None`.
         name_answer: Option<Result<bool, String>>,
         name_requests: RefCell<Vec<String>>,
@@ -552,6 +571,8 @@ mod tests {
                 enter_requests: RefCell::default(),
                 scores_answer: Some(Ok(Vec::new())),
                 scores_requests: Cell::default(),
+                correct_answer: Some(Ok(CorrectAnswers::new())),
+                correct_requests: RefCell::default(),
                 name_answer: Some(Ok(false)),
                 name_requests: RefCell::default(),
                 results_answer: Some(Ok(Results::new())),
@@ -577,6 +598,11 @@ mod tests {
 
         fn with_own_results(mut self, answer: Option<Result<Results, String>>) -> Self {
             self.own_answer = answer;
+            self
+        }
+
+        fn with_correct_answers(mut self, answer: Option<Result<CorrectAnswers, String>>) -> Self {
+            self.correct_answer = answer;
             self
         }
 
@@ -625,6 +651,11 @@ mod tests {
         fn scores(&self, _survey_id: u64) -> Pending<Vec<Score>> {
             self.scores_requests.set(self.scores_requests.get() + 1);
             self.scores_answer.clone().map_or_else(Pending::never, Pending::ready)
+        }
+
+        fn correct_answers(&self, survey_id: u64, entry: &Entry) -> Pending<CorrectAnswers> {
+            self.correct_requests.borrow_mut().push((survey_id, entry.clone()));
+            self.correct_answer.clone().map_or_else(Pending::never, Pending::ready)
         }
 
         fn bound_elsewhere(&self, user: &str) -> Pending<bool> {
@@ -1503,6 +1534,7 @@ mod tests {
         assert_eq!(backend.scores_requests.get(), 1);
         state.poll(&backend); // scores in
         assert_eq!(state.scores, Some(ranking));
+        state.poll(&backend); // correct answers in
         assert!(!state.is_busy());
 
         state.poll(&backend);
@@ -1553,5 +1585,65 @@ mod tests {
         state.scores = Some(vec![score("Ann", 1)]);
         state.apply(Action::ChooseAnotherSurvey, &backend);
         assert_eq!(state.scores, None);
+    }
+
+    #[test]
+    fn a_scored_survey_fetches_the_correct_answers_after_the_scores() {
+        let survey = scored_survey();
+        let correct = CorrectAnswers::from([(survey.questions[0].id, Answer::Poll("Right".into()))]);
+        let backend = FakeBackend::new(None).with_correct_answers(Some(Ok(correct.clone())));
+        let mut state = done_with(survey);
+        state.pass_phrase = "open sesame".into();
+        state.first_name = "Sam".into();
+        state.last_name = "Smith".into();
+
+        state.poll(&backend); // results requested
+        state.poll(&backend); // results in, scores requested
+        state.poll(&backend); // scores in, correct answers requested
+        assert!(backend.correct_requests.borrow().len() == 1 && state.correct_answers.is_none());
+        state.poll(&backend); // correct answers in
+        assert_eq!(state.correct_answers, Some(correct));
+        assert!(!state.is_busy());
+
+        state.poll(&backend);
+        assert_eq!(backend.correct_requests.borrow().len(), 1);
+        let (survey_id, entry) = backend.correct_requests.borrow()[0].clone();
+        assert_eq!((survey_id, entry.user.as_str()), (SURVEY_ID, "Sam Smith"));
+    }
+
+    #[test]
+    fn a_survey_that_is_not_scored_never_asks_for_correct_answers() {
+        let backend = FakeBackend::new(None);
+        let mut state = done_with(sample(SURVEY_ID));
+        for _ in 0..4 {
+            state.poll(&backend);
+        }
+        assert!(backend.correct_requests.borrow().is_empty());
+        assert_eq!(state.correct_answers, None);
+    }
+
+    #[test]
+    fn failed_correct_answers_are_reported_and_not_retried_until_dismissed() {
+        let backend = FakeBackend::new(None).with_correct_answers(Some(Err("Cannot reach the server".into())));
+        let mut state = done_with(scored_survey());
+        for _ in 0..4 {
+            state.poll(&backend);
+        }
+        assert_eq!(state.error.as_deref(), Some("Cannot reach the server"));
+        state.poll(&backend);
+        assert_eq!(backend.correct_requests.borrow().len(), 1);
+
+        state.apply(Action::DismissError, &backend);
+        state.poll(&backend);
+        assert_eq!(backend.correct_requests.borrow().len(), 2);
+    }
+
+    #[test]
+    fn the_correct_answers_are_forgotten_when_going_back() {
+        let backend = FakeBackend::new(None);
+        let mut state = done_with(scored_survey());
+        state.correct_answers = Some(CorrectAnswers::new());
+        state.apply(Action::ChooseAnotherSurvey, &backend);
+        assert_eq!(state.correct_answers, None);
     }
 }

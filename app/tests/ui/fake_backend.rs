@@ -8,7 +8,7 @@ use std::cell::{Cell, RefCell};
 
 use futures::FutureExt as _;
 use prono::{MemoryRepo, Repo as _};
-use prono_api::{Answer, AnswerKind, Entry, Question, Results, Score, Submission, Survey, samples};
+use prono_api::{Answer, AnswerKind, CorrectAnswers, Entry, Question, Results, Score, Submission, Survey, samples};
 use prono_app::client::{Backend, Pending};
 
 /// The device the app under test runs on.
@@ -261,6 +261,12 @@ impl Backend for FakeBackend {
 
     fn scores(&self, survey_id: u64) -> Pending<Vec<Score>> {
         Self::respond(self.results.get(), || Self::now(prono::scores(&self.repo, survey_id)))
+    }
+
+    fn correct_answers(&self, survey_id: u64, entry: &Entry) -> Pending<CorrectAnswers> {
+        Self::respond(self.results.get(), || {
+            Self::now(prono::correct_answers(&self.repo, survey_id, entry))
+        })
     }
 
     fn bound_elsewhere(&self, user: &str) -> Pending<bool> {

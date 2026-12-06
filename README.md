@@ -102,7 +102,9 @@ cargo run --bin prono-cli -- surveys upload my_survey.json
   input field (several rows high) in which long answers wrap.
 - **Scores:** give every question a `correct_answer` (text or option for `text` and `poll`,
   `{"month": 7, "year": 2028}` for `prediction_date`) and the survey is scored: participants see a ranking of the
-  correct answers after submitting. All questions need one, or none. The correct answers never leave the backend, so a
+  correct answers after submitting, and each of their own answers gets a check mark, or a cross in red with the correct
+  answer in green. All questions need one, or none. The correct answers stay on the backend until a participant has
+  answered (`POST /api/surveys/{id}/correct-answers`, with their name and pass phrase), so a
   prediction survey can be uploaded again with them once the events happened; the answers already given are kept.
   `prono-cli surveys scores <id>` shows the ranking.
 

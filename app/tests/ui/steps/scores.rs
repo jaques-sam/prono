@@ -2,6 +2,7 @@ use std::cell::Cell;
 
 use cucumber::{given, then, when};
 use prono_api::Answer;
+use prono_app::verdict::{RIGHT, WRONG};
 
 use crate::fake_backend::{PASS_PHRASE, QUIZ_ID, QUIZ_TITLE};
 use crate::world::World;
@@ -53,4 +54,19 @@ fn sees_score_below(world: &mut World, lower: String, higher: String) {
 #[then("I see no scores")]
 fn sees_no_scores(world: &mut World) {
     assert!(!world.shows("Scores"), "scores are shown");
+}
+
+#[then(expr = "I see {string} in green")]
+fn sees_in_green(world: &mut World, text: String) {
+    assert_eq!(world.colors_of(&text), [RIGHT], "\"{text}\" is not shown in green");
+}
+
+#[then(expr = "I see {string} in red")]
+fn sees_in_red(world: &mut World, text: String) {
+    assert_eq!(world.colors_of(&text), [WRONG], "\"{text}\" is not shown in red");
+}
+
+#[then("I see no correct answers")]
+fn sees_no_correct_answers(world: &mut World) {
+    assert!(!world.shows("Correct answer"), "a correct answer is shown");
 }

@@ -213,6 +213,21 @@ impl World {
         points
     }
 
+    /// The colors the text `text` was painted in, one for each time it is shown.
+    pub fn colors_of(&self, text: &str) -> Vec<Color32> {
+        let mut colors = Vec::new();
+        for clipped in &self.harness.output().shapes {
+            visit(&clipped.shape, &mut |shape| {
+                if let Shape::Text(painted) = shape
+                    && painted.galley.text() == text
+                {
+                    colors.extend(painted.galley.job.sections.iter().map(|section| section.format.color));
+                }
+            });
+        }
+        colors
+    }
+
     /// Everything the app drew as text, for what is painted rather than shown
     /// as widgets (the timeline's tooltips).
     pub fn painted_texts(&self) -> Vec<String> {

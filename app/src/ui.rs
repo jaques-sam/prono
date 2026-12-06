@@ -2,10 +2,11 @@
 //! live in `prono_api` and [`State`]; this module only renders.
 
 use egui::{FontId, RichText, TextEdit};
-use prono_api::{Answer, AnswerKind, PREDICTION_YEARS, Question, Results, Score, Survey};
+use prono_api::{Answer, AnswerKind, CorrectAnswers, PREDICTION_YEARS, Question, Results, Score, Survey};
 
 use crate::code::{Emphasis, formatted};
 use crate::state::{Action, CAN_RESET, Phase, State};
+use crate::verdict::{self, Verdict};
 use crate::{background, poll, timeline};
 
 pub fn show(ui: &mut egui::Ui, state: &mut State) -> Option<Action> {
@@ -42,7 +43,14 @@ pub fn show(ui: &mut egui::Ui, state: &mut State) -> Option<Action> {
                 let user = prono_api::full_name(&state.first_name, &state.last_name);
                 let phase_action = match &mut state.phase {
                     Phase::Answering { survey, answers } => answering(ui, survey, answers, busy, can_submit),
-                    Phase::Done { survey } => done(ui, survey, &user, state.results.as_ref(), state.scores.as_deref()),
+                    Phase::Done { survey } => done(
+                        ui,
+                        survey,
+                        &user,
+                        state.results.as_ref(),
+                        state.scores.as_deref(),
+                        state.correct_answers.as_ref(),
+                    ),
                     Phase::Start => start(ui, state, warning.as_deref()),
                 };
                 if !matches!(state.phase, Phase::Answering { .. }) {
@@ -369,6 +377,7 @@ fn done(
     user: &str,
     results: Option<&Results>,
     scores: Option<&[Score]>,
+    correct: Option<&CorrectAnswers>,
 ) -> Option<Action> {
     survey_heading(ui, survey);
     ui.label(format!("Thanks {user}, your answers are saved."));
@@ -404,6 +413,9 @@ fn done(
             let answers = results.get(&question.id).map_or(&[][..], Vec::as_slice);
             if answers.is_empty() {
                 ui.label("No answers yet");
+            }
+            if let Some(correct) = correct.and_then(|correct| correct.get(&question.id)) {
+                verdict::draw(ui, &Verdict::of(verdict::answer_of(answers, user), correct));
             }
             match question.kind {
                 AnswerKind::PredictionDate => {

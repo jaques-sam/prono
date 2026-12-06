@@ -36,3 +36,28 @@ Feature: Scores
     And I choose "Paris" for "Capital of France"
     When I submit my answers
     Then I see the score "1. Sam Smith: 2 of 2"
+
+  Scenario: A right answer gets a check mark in green
+    Given I answer the quiz as "Sam Smith"
+    And I choose "Brussels" for "Capital of Belgium"
+    And I choose "Paris" for "Capital of France"
+    When I submit my answers
+    Then I see "✔ Your answer: Brussels" in green
+    And I see "✔ Your answer: Paris" in green
+    And I see no correct answers
+
+  Scenario: A wrong answer gets a cross in red and the correct answer in green
+    Given I answer the quiz as "Sam Smith"
+    And I choose "Brussels" for "Capital of Belgium"
+    And I choose "Brussels" for "Capital of France"
+    When I submit my answers
+    Then I see "✔ Your answer: Brussels" in green
+    And I see "❌ Your answer: Brussels" in red
+    And I see "Correct answer: Paris" in green
+    And I see no error
+
+  Scenario: The correct answers are not shown for a survey without them
+    Given I am answering the survey as "Sam Smith"
+    When I submit my answers
+    Then I see everyone's answers
+    And I see no correct answers

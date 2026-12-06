@@ -246,6 +246,15 @@ impl Repo for MemoryRepo {
         Ok(self.state().users.iter().map(|(u, _)| u.clone()).collect())
     }
 
+    async fn delete_answers(&self, user: &str, question_ids: &[Uuid]) -> Result<u64> {
+        let mut state = self.state();
+        let before = state.answers.len();
+        state
+            .answers
+            .retain(|(u, q, _)| !(prono_api::same_name(u, user) && question_ids.contains(q)));
+        Ok((before - state.answers.len()) as u64)
+    }
+
     async fn delete_user(&self, user: &str) -> Result<()> {
         let mut state = self.state();
         state.users.retain(|(u, _)| u != user);
@@ -379,6 +388,26 @@ mod tests {
         assert_eq!(repo.users().await.unwrap(), Vec::<String>::new());
         assert_eq!(repo.answers(&question(Q1)).await.unwrap(), Vec::<UserAnswer>::new());
         assert!(repo.user_of("dev-1").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn delete_answers_only_removes_those_of_the_user_to_the_questions() {
+        let repo = MemoryRepo::default();
+        repo.save_answers("alice", "dev-1", &[(Q1, text("a")), (Q2, text("b"))])
+            .await
+            .unwrap();
+        repo.save_answers("bob", "dev-2", &[(Q1, text("c"))]).await.unwrap();
+
+        assert_eq!(repo.delete_answers("Alice", &[Q1]).await.unwrap(), 1);
+        assert_eq!(repo.delete_answers("alice", &[Q1]).await.unwrap(), 0);
+        let users = |answers: Vec<UserAnswer>| answers.into_iter().map(|a| a.user).collect::<Vec<_>>();
+        assert_eq!(users(repo.answers(&question(Q1)).await.unwrap()), ["bob"]);
+        assert_eq!(users(repo.answers(&question(Q2)).await.unwrap()), ["alice"]);
+        // They stay on their device and can answer again.
+        assert_eq!(repo.user_of("dev-1").await.unwrap().as_deref(), Some("alice"));
+        repo.save_answers("alice", "dev-1", &[(Q1, text("again"))])
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

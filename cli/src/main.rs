@@ -90,6 +90,20 @@ mod tests {
     }
 
     #[test]
+    fn parse_clear_answers() {
+        assert_eq!(
+            parse(&["surveys", "clear-answers", "3", "Ann Lee"]).unwrap(),
+            Some(Commands::Surveys {
+                action: SurveyAction::ClearAnswers {
+                    survey_id: 3,
+                    name: "Ann Lee".into()
+                }
+            })
+        );
+        assert!(parse(&["surveys", "clear-answers", "3"]).is_err());
+    }
+
+    #[test]
     fn parse_survey_pass_phrase() {
         assert_eq!(
             parse(&["surveys", "pass-phrase", "3", "open sesame"]).unwrap(),

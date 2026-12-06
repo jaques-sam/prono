@@ -70,6 +70,18 @@ async fn surveys(repo: &dyn Repo, mailer: &dyn Mailer, action: SurveyAction) -> 
             let results = prono::results(repo, survey_id).await.map_err(|e| e.to_string())?;
             answers(&survey, &results, user.as_deref())
         }
+        SurveyAction::ClearAnswers { survey_id, name } => {
+            let name = name.trim();
+            let deleted = prono::clear_answers(repo, survey_id, name)
+                .await
+                .map_err(|e| e.to_string())?;
+            if deleted == 0 {
+                return Err(format!("'{name}' did not answer survey {survey_id}"));
+            }
+            Ok(format!(
+                "Deleted the {deleted} answers of '{name}' to survey {survey_id}: they can fill it in again."
+            ))
+        }
     }
 }
 
@@ -1025,6 +1037,48 @@ mod tests {
             "Bob Ray     | C++ | I can't make it 😪 | no | No remarks",
         ];
         assert_eq!(ok(&repo, answers_of(2, None)).await, expected.join("\n"));
+    }
+
+    fn clear_answers(survey_id: u64, name: &str) -> Commands {
+        survey_action(SurveyAction::ClearAnswers {
+            survey_id,
+            name: name.into(),
+        })
+    }
+
+    #[tokio::test]
+    async fn clearing_the_answers_of_a_participant_lets_them_fill_the_survey_in_again() {
+        let repo = repo();
+        answered_course(&repo, "Ann Lee", "dev-1", ["C", "Of course!"]).await;
+        answered_course(&repo, "Bob Ray", "dev-2", ["C++", "Of course!"]).await;
+
+        let message = ok(&repo, clear_answers(2, " ann lee ")).await;
+        assert_eq!(
+            message,
+            "Deleted the 4 answers of 'ann lee' to survey 2: they can fill it in again."
+        );
+        assert_eq!(admin_participants(&repo).await, ["Bob Ray"]);
+        // Still on their device, and answering again works.
+        assert_eq!(repo.device_of("Ann Lee").await.unwrap().as_deref(), Some("dev-1"));
+        answered_course(&repo, "Ann Lee", "dev-1", ["C", "Of course!"]).await;
+        assert_eq!(admin_participants(&repo).await, ["Ann Lee", "Bob Ray"]);
+    }
+
+    async fn admin_participants(repo: &MemoryRepo) -> Vec<String> {
+        participants(repo, 2).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn clearing_the_answers_of_somebody_who_did_not_answer_is_an_error() {
+        let repo = repo();
+        answered_course(&repo, "Ann Lee", "dev-1", ["C", "Of course!"]).await;
+        assert_eq!(
+            err(&repo, clear_answers(2, "Bob Ray")).await,
+            "'Bob Ray' did not answer survey 2"
+        );
+        assert_eq!(err(&repo, clear_answers(9, "Ann Lee")).await, "Unknown survey 9");
+        assert!(err(&repo, clear_answers(2, " ")).await.contains("first and last name"));
+        assert_eq!(admin_participants(&repo).await, ["Ann Lee"]);
     }
 
     #[tokio::test]

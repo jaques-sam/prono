@@ -56,6 +56,7 @@ async fn surveys_menu(repo: &dyn Repo, mailer: &dyn Mailer, prompt: &mut impl Pr
         "Manage the name list of a survey",
         "Show the scores of a survey",
         "Show the answers of a survey",
+        "Clear the answers of a participant, to fill in again",
     ];
     while let Some(choice) = pick(prompt, "Surveys (Esc goes back)", &options) {
         let action = match choice {
@@ -93,7 +94,7 @@ async fn surveys_menu(repo: &dyn Repo, mailer: &dyn Mailer, prompt: &mut impl Pr
                 };
                 SurveyAction::Scores { survey_id: survey.id }
             }
-            _ => {
+            5 => {
                 let Some(survey) = pick_survey(repo, prompt, "Answers of which survey?", |_| true).await else {
                     continue;
                 };
@@ -105,9 +106,36 @@ async fn surveys_menu(repo: &dyn Repo, mailer: &dyn Mailer, prompt: &mut impl Pr
                     user,
                 }
             }
+            _ => {
+                let Some(action) = clear_answers_action(repo, prompt).await else {
+                    continue;
+                };
+                action
+            }
         };
         execute(repo, mailer, prompt, Commands::Surveys { action }).await;
     }
+}
+
+/// Asks whose answers to which survey to delete, and to confirm.
+async fn clear_answers_action(repo: &dyn Repo, prompt: &mut impl Prompt) -> Option<SurveyAction> {
+    let survey = pick_survey(repo, prompt, "Clear the answers to which survey?", |_| true).await?;
+    let users = match admin::participants(repo, survey.id).await {
+        Ok(users) => users,
+        Err(error) => {
+            prompt.show(&format!("error: {error}"));
+            return None;
+        }
+    };
+    let name = pick_one(prompt, "Whose answers?", users, "Nobody answered this survey yet.")?;
+    let question = format!(
+        "Delete the answers of '{name}' to survey {}? They can fill it in again.",
+        survey.id
+    );
+    prompt.confirm(&question).then_some(SurveyAction::ClearAnswers {
+        survey_id: survey.id,
+        name,
+    })
 }
 
 /// Asks which survey with a name list, and what to do with its list.
@@ -523,6 +551,66 @@ mod tests {
             script.shown[1],
             "What is your background: C\nI come to the course!: Of course!\nDo you have any diatery requirements or allergies?: no\nOther requests or questions?: No remarks"
         );
+    }
+
+    /// Ann Lee answered the course survey.
+    async fn course_answered_by_ann() -> MemoryRepo {
+        let repo = repo();
+        let survey = prono::survey(&repo, 2).await.unwrap();
+        repo.set_pass_phrase(2, "rust rocks").await.unwrap();
+        prono::allow_user(&repo, 2, "Ann", "Lee").await.unwrap();
+        let submission = Submission::new("Ann Lee", &survey, &samples::course_answers()).with_pass_phrase("rust rocks");
+        prono::submit(&repo, 2, "dev-1", &submission).await.unwrap();
+        repo
+    }
+
+    #[tokio::test]
+    async fn the_answers_of_a_participant_are_cleared_after_confirming() {
+        let repo = course_answered_by_ann().await;
+        let answered = || async { admin::participants(&repo, 2).await.unwrap() };
+
+        // Declined: nothing happens.
+        let script = navigate(
+            &repo,
+            [
+                Pick("Surveys"),
+                Pick("Clear"),
+                Pick("Rust course"),
+                Pick("Ann Lee"),
+                No,
+                Back,
+                Back,
+            ],
+        )
+        .await;
+        assert!(script.shown.is_empty(), "{:?}", script.shown);
+        assert_eq!(answered().await, ["Ann Lee"]);
+
+        let script = navigate(
+            &repo,
+            [
+                Pick("Surveys"),
+                Pick("Clear"),
+                Pick("Rust course"),
+                Pick("Ann Lee"),
+                Yes,
+                Back,
+                Back,
+            ],
+        )
+        .await;
+        assert!(
+            script.shown[0].contains("Deleted the 4 answers of 'Ann Lee'"),
+            "{:?}",
+            script.shown
+        );
+        assert_eq!(answered().await, Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn clearing_the_answers_of_a_survey_nobody_answered_is_not_offered() {
+        let script = navigate(&repo(), [Pick("Surveys"), Pick("Clear"), Pick("Starship"), Back, Back]).await;
+        assert_eq!(script.shown, ["Nobody answered this survey yet."]);
     }
 
     #[tokio::test]

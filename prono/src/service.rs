@@ -348,6 +348,24 @@ fn keep_answers_of(results: &mut Results, user: Option<&str>) {
     }
 }
 
+/// Deletes the answers `user` gave to survey `survey_id`, so they can fill it
+/// in again, and returns how many there were. They keep their device, and
+/// their answers to other surveys. An administrator's use case: the apps have
+/// no way to ask for it.
+///
+/// # Errors
+///
+/// [`Error::Invalid`] for an unknown survey or a bad name, or a repository
+/// error.
+pub async fn clear_answers(repo: &dyn Repo, survey_id: u64, user: &str) -> Result<u64> {
+    let survey = survey(repo, survey_id).await?;
+    check_user_name(user)?;
+    let questions: Vec<_> = survey.questions.iter().map(|question| question.id).collect();
+    let deleted = repo.delete_answers(user, &questions).await?;
+    info!("Cleared {deleted} answers of '{user}' to survey {survey_id}");
+    Ok(deleted)
+}
+
 /// What each participant got right in survey `survey_id`, best first.
 ///
 /// # Errors
@@ -1245,6 +1263,44 @@ mod tests {
         assert_eq!(err, Error::Invalid(Invalid::NotScored(SURVEY_ID)));
         let err = scores(&repo, 999).await.unwrap_err();
         assert_eq!(err, Error::Invalid(Invalid::UnknownSurvey(999)));
+    }
+
+    #[tokio::test]
+    async fn cleared_answers_can_be_filled_in_again() {
+        let repo = repo().await;
+        allow_user(&repo, COURSE_ID, "Ada", "Lovelace").await.unwrap();
+        submit(&repo, COURSE_ID, "dev-1", &course_submission("Ada Lovelace"))
+            .await
+            .unwrap();
+        submit(&repo, SURVEY_ID, "dev-1", &submission("Ada Lovelace"))
+            .await
+            .unwrap();
+
+        let course = samples::course();
+        assert_eq!(clear_answers(&repo, COURSE_ID, "ada lovelace").await.unwrap(), 4);
+        assert_eq!(clear_answers(&repo, COURSE_ID, "Ada Lovelace").await.unwrap(), 0);
+        let own = answers_of(&repo, &course, "Ada Lovelace").await.unwrap();
+        assert!(own.values().all(Vec::is_empty));
+        // The other survey is untouched, and the course can be answered again from the same device.
+        let starship = samples::starship();
+        let kept = answers_of(&repo, &starship, "Ada Lovelace").await.unwrap();
+        assert!(kept.values().all(|answers| answers.len() == 1));
+        submit(&repo, COURSE_ID, "dev-1", &course_submission("Ada Lovelace"))
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn clearing_answers_needs_a_known_survey_and_a_valid_name() {
+        let repo = repo().await;
+        assert_eq!(
+            clear_answers(&repo, 999, "Ada Lovelace").await.unwrap_err(),
+            Error::Invalid(Invalid::UnknownSurvey(999))
+        );
+        assert_eq!(
+            clear_answers(&repo, SURVEY_ID, " ").await.unwrap_err(),
+            Error::Invalid(Invalid::UserName)
+        );
     }
 
     #[tokio::test]

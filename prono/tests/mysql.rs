@@ -201,3 +201,40 @@ async fn survey_definitions_are_stored_and_replaced_by_id() {
     assert!(repo.survey_definitions().await.unwrap().contains(&"second".to_string()));
     assert_eq!(repo.survey_definition(survey_id - 1).await.unwrap(), None);
 }
+
+#[tokio::test]
+#[ignore = "needs a dev database, see the module docs"]
+async fn answers_to_some_questions_are_deleted_and_can_be_given_again() {
+    let repo = MysqlRepo::connect(&config()).await.unwrap();
+    let user = format!("it-{}", unique("user"));
+    let other = format!("it-{}", unique("other"));
+    let (question1, question2) = (text_question("q1"), text_question("q2"));
+    let (q1, q2) = (question1.id, question2.id);
+    let text = |s: &str| Answer::Text(s.into());
+    repo.save_answers(&user, "dev-clear-1", &[(q1, text("a")), (q2, text("b"))])
+        .await
+        .unwrap();
+    repo.save_answers(&other, "dev-clear-2", &[(q1, text("c"))])
+        .await
+        .unwrap();
+
+    assert_eq!(repo.delete_answers(&user.to_uppercase(), &[q1]).await.unwrap(), 1);
+    assert_eq!(repo.delete_answers(&user, &[q1]).await.unwrap(), 0);
+    let users = |answers: Vec<UserAnswer>| answers.into_iter().map(|a| a.user).collect::<Vec<_>>();
+    assert_eq!(
+        users(repo.answers(&question1).await.unwrap()),
+        std::slice::from_ref(&other)
+    );
+    assert_eq!(
+        users(repo.answers(&question2).await.unwrap()),
+        std::slice::from_ref(&user)
+    );
+    // They keep their device, and can answer the question again.
+    assert_eq!(repo.device_of(&user).await.unwrap().as_deref(), Some("dev-clear-1"));
+    repo.save_answers(&user, "dev-clear-1", &[(q1, text("again"))])
+        .await
+        .unwrap();
+
+    repo.delete_user(&user).await.unwrap();
+    repo.delete_user(&other).await.unwrap();
+}

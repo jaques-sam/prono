@@ -47,6 +47,13 @@ pub enum SurveyAction {
         #[arg(long)]
         user: Option<String>,
     },
+    /// Delete the answers of one participant to a survey, so they can fill it in again. The
+    /// participant, their device and their answers to other surveys stay
+    ClearAnswers {
+        survey_id: u64,
+        /// The participant, as "First Last"
+        name: String,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq, Subcommand)]

@@ -41,6 +41,9 @@ It has the following functionality:
   - `surveys scores <survey id>`: the ranking of a scored survey
   - `surveys answers <survey id> [--user <name>]`: the answers of all participants, or of one (always all of them,
     also for a survey with `"private_results": true`)
+  - `surveys clear-answers <survey id> <name>`: deletes the answers of one participant ("First Last") to that survey,
+    so they can fill it in again (*Clear the answers of a participant* in the menu, after confirming). They keep their
+    device and their answers to other surveys
 - users (stored in `Users`, with their answers in `AnswerResponse`):
   - `users show`
   - `users reset-device <name>`: takes the user off their device (`Users.device_id` becomes `NULL`), keeping their

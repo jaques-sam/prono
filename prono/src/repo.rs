@@ -110,6 +110,11 @@ pub trait Repo: Send + Sync {
     /// The names of all participants.
     async fn users(&self) -> Result<Vec<String>>;
 
+    /// Deletes the answers `user` gave to the questions `question_ids`, and
+    /// returns how many there were. The user and their device stay, so they
+    /// can answer those questions again.
+    async fn delete_answers(&self, user: &str, question_ids: &[Uuid]) -> Result<u64>;
+
     /// Deletes `user` and all their answers.
     async fn delete_user(&self, user: &str) -> Result<()>;
 }

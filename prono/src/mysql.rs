@@ -313,6 +313,26 @@ impl Repo for MysqlRepo {
             .await?)
     }
 
+    async fn delete_answers(&self, user: &str, question_ids: &[Uuid]) -> Result<u64> {
+        let mut tx = self.pool.begin().await?;
+        let mut deleted = 0;
+        for question_id in question_ids {
+            let result = sqlx::query(
+                "DELETE ar FROM AnswerResponse ar
+                 JOIN Users u ON ar.user_id = u.user_id
+                 WHERE u.user_name = ? AND ar.question_id = ?",
+            )
+            .bind(user)
+            .bind(question_id)
+            .execute(&mut *tx)
+            .await?;
+            deleted += result.rows_affected();
+        }
+        tx.commit().await?;
+        info!("Deleted {deleted} answers of user '{user}'");
+        Ok(deleted)
+    }
+
     async fn delete_user(&self, user: &str) -> Result<()> {
         // `ON DELETE CASCADE` removes the user's answers too.
         sqlx::query("DELETE FROM Users WHERE user_name = ?")

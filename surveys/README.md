@@ -20,6 +20,7 @@ The format is documented in `api/src/definition.rs`.
 | `spacex_starship.json`   | 1           | A minimal survey with date predictions                                     |
 | `rust_course.json`       | 2           | A scored survey (every question has a `correct_answer`)                    |
 | `test_all_features.json` | 3           | Every answer type, a `link`, a `name_list` and correct answers             |
+| `rust_quiz.json`         | 4           | A scored 20-question quiz                                                  |
 
 ## Tests
 

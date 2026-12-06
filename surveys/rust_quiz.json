@@ -1,0 +1,179 @@
+{
+    "survey_id": 4,
+    "title": "Rust quiz",
+    "description": "How much of the Rust course stuck? 20 questions. Text answers are matched ignoring case, so give just the name asked for. 🚀",
+    "questions": [
+        {
+            "question": "`fn square(num: i32) -> i32 { num * num }` is called with 46341\nin a default `cargo build --release`. What happens?",
+            "answer_type": "poll",
+            "possible_answers": [
+                "It panics with \"attempt to multiply with overflow\"",
+                "Undefined behaviour, just like the same code in C",
+                "It compiles but silently wraps around (two's complement), no UB",
+                "It does not compile: the compiler detects the overflow"
+            ],
+            "correct_answer": "It compiles but silently wraps around (two's complement), no UB"
+        },
+        {
+            "question": "Which trait makes `hello(&name)` compile when `name: Box<String>`\nwhere name is coerced to `&String` and then to `&str`? (trait name only)",
+            "answer_type": "text",
+            "correct_answer": "Deref"
+        },
+        {
+            "question": "Which statement about `const` and `static` is correct?",
+            "answer_type": "poll",
+            "possible_answers": [
+                "A `static` can be mutated freely without `unsafe`, a `const` cannot",
+                "Both are evaluated at runtime, the first time they are used",
+                "A `const` is copied in place at every use, a `static` has one fixed address for the whole program",
+                "A `const` has one fixed address, a `static` is copied in place at every use"
+            ],
+            "correct_answer": "A `const` is copied in place at every use, a `static` has one fixed address for the whole program"
+        },
+        {
+            "question": "Which of these snippets is accepted by the borrow checker?",
+            "answer_type": "poll",
+            "possible_answers": [
+                "`let mut v = vec![1]; let first = &v[0]; v.push(2); println!(\"{first}\");`",
+                "`let mut x = 1; let a = &mut x; let b = &mut x; *a += 1; *b += 1;`",
+                "`let s = String::from(\"a\"); let t = s; println!(\"{s}{t}\");`",
+                "`let mut v = vec![1]; let first = &v[0]; println!(\"{first}\"); v.push(2);`"
+            ],
+            "correct_answer": "`let mut v = vec![1]; let first = &v[0]; println!(\"{first}\"); v.push(2);`"
+        },
+        {
+            "question": "What does `std::mem::size_of::<&str>()` return on a 64-bit target? (number of bytes)",
+            "answer_type": "text",
+            "correct_answer": "16"
+        },
+        {
+            "question": "In your own crate, which of these implementations is NOT allowed by the orphan rule?",
+            "answer_type": "poll",
+            "possible_answers": [
+                "`impl std::fmt::Display for Vec<i32>`",
+                "`impl MyTrait for Vec<i32>`",
+                "`impl std::fmt::Display for MyStruct`",
+                "`impl MyTrait for MyStruct`"
+            ],
+            "correct_answer": "`impl std::fmt::Display for Vec<i32>`"
+        },
+        {
+            "question": "With `fn longest<'a>(x: &'a str, y: &'a str) -> &'a str`, how long is the returned reference guaranteed to be valid?",
+            "answer_type": "poll",
+            "possible_answers": [
+                "As long as the longer of the two input lifetimes",
+                "As long as the shorter of the two input lifetimes",
+                "As long as `x`, since it is the first argument",
+                "For the whole program, as if it were `'static`"
+            ],
+            "correct_answer": "As long as the shorter of the two input lifetimes"
+        },
+        {
+            "question": "Besides `Eq`, which trait must the key type of a `HashMap` implement? (trait name only)",
+            "answer_type": "text",
+            "correct_answer": "Hash"
+        },
+        {
+            "question": "What does `match number { 1 => \"one\", 2 | 3 => \"two or three\", 4..=9 => \"within range\", x if x > 10 => \"more than ten\", x => \"other\" }` return for `number: i32 = 10`?",
+            "answer_type": "poll",
+            "possible_answers": [
+                "\"within range\"",
+                "\"more than ten\"",
+                "It does not compile: the match is not exhaustive",
+                "\"other\""
+            ],
+            "correct_answer": "\"other\""
+        },
+        {
+            "question": "In `cond.then_some(a).unwrap_or(b)`, when is the expression `b` evaluated?",
+            "answer_type": "poll",
+            "possible_answers": [
+                "Only when `cond` is false, like the `else` branch of an `if`",
+                "Always, before `unwrap_or` is even called, also when `cond` is true",
+                "Never: `unwrap_or` is lazy and only takes a closure",
+                "Only in debug builds, release builds optimise it away semantically"
+            ],
+            "correct_answer": "Always, before `unwrap_or` is even called, also when `cond` is true"
+        },
+        {
+            "question": "Which `macro_rules!` fragment specifier, as in `$x:___`, makes a parameter match any expression? (specifier only)",
+            "answer_type": "text",
+            "correct_answer": "expr"
+        },
+        {
+            "question": "What happens when you call `borrow_mut()` on a `RefCell` while a `Ref` obtained from `borrow()` is still alive?",
+            "answer_type": "poll",
+            "possible_answers": [
+                "It does not compile: the borrow checker rejects it",
+                "It blocks until the `Ref` is dropped",
+                "It returns `None`",
+                "It panics at runtime"
+            ],
+            "correct_answer": "It panics at runtime"
+        },
+        {
+            "question": "Which of these values can NOT be moved into a closure passed to `std::thread::spawn`?",
+            "answer_type": "poll",
+            "possible_answers": [
+                "`Arc<Mutex<i32>>`",
+                "`Arc<std::cell::RefCell<i32>>`",
+                "`Arc<RwLock<i32>>`",
+                "`std::sync::mpsc::Sender<i32>`"
+            ],
+            "correct_answer": "`Arc<std::cell::RefCell<i32>>`"
+        },
+        {
+            "question": "Which `crate-type` value in the `[lib]` section of `Cargo.toml` builds a C-compatible dynamic library that C code can link against? (value only)",
+            "answer_type": "text",
+            "correct_answer": "cdylib"
+        },
+        {
+            "question": "Given `let v = vec![String::from(\"a\")];`, what is the type of `s` in `for s in v { ... }`?",
+            "answer_type": "poll",
+            "possible_answers": [
+                "`&String`",
+                "`&mut String`",
+                "`String`",
+                "`&str`"
+            ],
+            "correct_answer": "`String`"
+        },
+        {
+            "question": "For a `HashMap<&str, i32>`, what is the type of `map.entry(word).or_insert(0)`? (this is why counting words needs a `*`)",
+            "answer_type": "poll",
+            "possible_answers": [
+                "`i32`",
+                "`&i32`",
+                "`&mut i32`",
+                "`Entry<&str, i32>`"
+            ],
+            "correct_answer": "`&mut i32`"
+        },
+        {
+            "question": "What does `Rc::strong_count(&a)` return after `let a = Rc::new(5); let b = Rc::clone(&a); let c = Rc::clone(&b); drop(b);`? (a number)",
+            "answer_type": "text",
+            "correct_answer": "2"
+        },
+        {
+            "question": "When does a `Cow<'a, str>` that wraps a borrowed `&str` allocate?",
+            "answer_type": "poll",
+            "possible_answers": [
+                "Never: it only ever holds a reference",
+                "Always, `Cow::Borrowed` copies the string on creation",
+                "When it is dropped, to hand the string back to its owner",
+                "Only when you mutate it (e.g. `to_mut()`): then the data is cloned into an owned value"
+            ],
+            "correct_answer": "Only when you mutate it (e.g. `to_mut()`): then the data is cloned into an owned value"
+        },
+        {
+            "question": "Implementing `From<A> for B` gives you, for free, a blanket implementation of which trait on `A`, so that `a.into()` works? (trait name only)",
+            "answer_type": "text",
+            "correct_answer": "Into"
+        },
+        {
+            "question": "Which keyword in front of the closure makes `thread::spawn(___ || println!(\"{v:?}\"))` take ownership of the captured `v`? (keyword only)",
+            "answer_type": "text",
+            "correct_answer": "move"
+        }
+    ]
+}

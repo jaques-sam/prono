@@ -174,5 +174,6 @@ CI runs on push/PR via `.github/workflows/rust.yml`:
 - The app includes PWA support via `assets/sw.js` (append `#dev` to URL to skip caching during development)
 - Coverage excludes drawing, I/O and entry-point files per `.tarpaulin.toml`
 - Always add unit tests for all changes and bdd tests (./app/tests) for new app features
+- Every new `prono-cli` command also gets an entry in the interactive menu (`cli/src/menu.rs`, with a confirmation when it changes or deletes data) and a menu test, as commands and menu both go through `admin::run`
 - Bump the version in the backend/install/spk/INFO file if anything in backend is changed
 - No ticket number is needed in the commits, only if it would reference a github issue

@@ -3,7 +3,7 @@ use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable as _;
 
 use prono_api::Survey;
-use prono_app::state::NAME_CHECK_DELAY;
+use prono_app::state::{NAME_CHECK_DELAY, State};
 
 use crate::fake_backend::PASS_PHRASE;
 use crate::world::World;
@@ -136,6 +136,18 @@ fn enter_pass_phrase(world: &mut World, pass_phrase: String) {
 #[when("I submit the pass phrase")]
 fn submit_pass_phrase(world: &mut World) {
     world.click_button("Submit");
+}
+
+#[given("I close and reopen the app")]
+#[when("I close and reopen the app")]
+fn reopen_app(world: &mut World) {
+    // What the app persists, restored the way `main.rs` does.
+    let state = &mut world.harness.state_mut().state;
+    let persisted = serde_json::to_string(&*state).expect("the state can be persisted");
+    *state = serde_json::from_str::<State>(&persisted)
+        .expect("the persisted state can be restored")
+        .restored();
+    world.settle();
 }
 
 #[given("I go back to change my name")]

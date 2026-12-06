@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use prono_api::{Answer, Entry, Invalid, Results, Score, Submission, Survey};
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +23,14 @@ pub enum Phase {
     Answering { survey: Survey, answers: Vec<Answer> },
     /// Submitted `survey`; showing everyone's answers.
     Done { survey: Survey },
+}
+
+/// The answers somebody started to give to a survey, kept over a restart.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Draft {
+    /// Whose answers they are: another name starts from scratch.
+    pub user: String,
+    pub answers: Vec<Answer>,
 }
 
 /// Something the participant asked for in the UI.
@@ -53,6 +63,10 @@ pub struct State {
     #[serde(skip)]
     unlocked: Option<Unlocked>,
     pub phase: Phase,
+    /// The unfinished answers, by survey id. The questions being answered
+    /// cannot go on after a restart (the pass phrase is not persisted), their
+    /// answers are kept here until the participant opens the survey again.
+    pub drafts: BTreeMap<u64, Draft>,
     #[serde(skip)]
     pub results: Option<Results>,
     /// The scores of a scored survey, once fetched.
@@ -120,17 +134,20 @@ impl State {
     /// Drops what cannot go on after a restart: the questions being answered
     /// need the pass phrase to be submitted, and the answers of a survey with
     /// private results to be seen, and that is never persisted. The
-    /// participant enters it again to choose a survey.
+    /// participant enters it again to choose a survey. The answers given so
+    /// far are not lost: they are kept as a [`Draft`], and are back when the
+    /// participant opens that survey again.
     #[must_use]
     pub fn restored(mut self) -> Self {
-        let needs_pass_phrase = match &self.phase {
-            Phase::Start => false,
-            Phase::Answering { .. } => true,
-            Phase::Done { survey } => survey.private_results,
+        self.phase = match std::mem::take(&mut self.phase) {
+            Phase::Answering { survey, answers } => {
+                let user = prono_api::full_name(&self.first_name, &self.last_name);
+                self.drafts.insert(survey.id, Draft { user, answers });
+                Phase::Start
+            }
+            Phase::Done { survey } if survey.private_results => Phase::Start,
+            phase => phase,
         };
-        if needs_pass_phrase {
-            self.phase = Phase::Start;
-        }
         self
     }
 
@@ -405,15 +422,29 @@ impl State {
 
     /// Shows the questions of `survey` to `user`.
     fn open(&mut self, survey: Survey, user: String, backend: &impl Backend) {
+        let answers = self
+            .take_draft(&survey, &user)
+            .unwrap_or_else(|| survey.empty_answers());
         // A returning participant's answers are found among the results.
         self.earlier = Some(Earlier {
             results: self.fetch_results(&survey, user.clone(), backend),
             user,
         });
-        self.phase = Phase::Answering {
-            answers: survey.empty_answers(),
-            survey,
-        };
+        self.phase = Phase::Answering { answers, survey };
+    }
+
+    /// The answers `user` started to give to `survey`, if the survey still
+    /// asks what they answered. A draft that does not fit is dropped.
+    fn take_draft(&mut self, survey: &Survey, user: &str) -> Option<Vec<Answer>> {
+        let draft = self.drafts.remove(&survey.id)?;
+        let fits = draft.user == user
+            && survey.questions.len() == draft.answers.len()
+            && survey
+                .questions
+                .iter()
+                .zip(&draft.answers)
+                .all(|(q, a)| q.kind == a.kind());
+        fits.then_some(draft.answers)
     }
 
     /// What submitting now would send, or what is wrong with it.
@@ -1030,6 +1061,85 @@ mod tests {
             ..State::default()
         };
         assert!(matches!(private.restored().phase, Phase::Start));
+    }
+
+    /// The state of `name` answering the Starship survey with year 2040 for
+    /// its first question, closed and opened again (through what is persisted).
+    fn reopened_after_answering_2040(name: &str) -> State {
+        let mut state = answering(name);
+        let Phase::Answering { answers, .. } = &mut state.phase else {
+            panic!("not answering")
+        };
+        let Answer::PredictionDate { year, .. } = &mut answers[0] else {
+            panic!("not a date")
+        };
+        *year = 2040;
+        let json = serde_json::to_string(&state).unwrap();
+        serde_json::from_str::<State>(&json).unwrap().restored()
+    }
+
+    /// The year the first question of the survey being answered has.
+    fn first_year(state: &State) -> u16 {
+        let Phase::Answering { answers, .. } = &state.phase else {
+            panic!("not answering")
+        };
+        let Answer::PredictionDate { year, .. } = &answers[0] else {
+            panic!("not a date")
+        };
+        *year
+    }
+
+    /// Types the pass phrase again, and opens the Starship survey.
+    fn reopen_starship(state: &mut State, backend: &FakeBackend) {
+        state.pass_phrase = PASS_PHRASE.into();
+        state.apply(Action::SubmitPassPhrase, backend);
+        state.poll(backend);
+        start(state, SURVEY_ID, backend);
+    }
+
+    #[test]
+    fn the_answers_typed_before_a_restart_are_back_when_the_survey_is_opened_again() {
+        let backend = FakeBackend::new(None);
+        let mut state = reopened_after_answering_2040("Sam Smith");
+        assert!(matches!(state.phase, Phase::Start));
+        assert!(!state.drafts.is_empty());
+
+        // The pass phrase is typed again, as it is never persisted.
+        reopen_starship(&mut state, &backend);
+        assert_eq!(first_year(&state), 2040);
+        assert!(state.drafts.is_empty(), "the draft is in the questions again");
+    }
+
+    #[test]
+    fn a_draft_survives_restarts_until_the_survey_is_opened() {
+        let state = reopened_after_answering_2040("Sam Smith");
+        let json = serde_json::to_string(&state).unwrap();
+        let again: State = serde_json::from_str(&json).unwrap();
+        assert_eq!(again.restored().drafts, state.drafts);
+    }
+
+    #[test]
+    fn a_draft_is_only_for_the_name_and_the_survey_it_was_typed_for() {
+        let backend = FakeBackend::new(None);
+        let mut other_name = reopened_after_answering_2040("Sam Smith");
+        other_name.first_name = "Ann".into();
+        reopen_starship(&mut other_name, &backend);
+        assert_ne!(first_year(&other_name), 2040);
+
+        // A survey that asks other things since: its draft does not fit.
+        let mut changed = reopened_after_answering_2040("Sam Smith");
+        changed.drafts.get_mut(&SURVEY_ID).unwrap().answers.pop();
+        reopen_starship(&mut changed, &backend);
+        assert_ne!(first_year(&changed), 2040);
+        assert!(changed.drafts.is_empty(), "a draft that does not fit is dropped");
+    }
+
+    #[test]
+    fn going_back_from_the_questions_does_not_keep_the_answers() {
+        let backend = FakeBackend::new(None);
+        let mut state = answering("Sam Smith");
+        state.apply(Action::OtherSurvey, &backend);
+        assert!(state.drafts.is_empty());
     }
 
     #[test]

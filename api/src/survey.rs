@@ -109,6 +109,8 @@ pub enum Invalid {
     Answer(String),
     #[error("Survey {0} has no scores")]
     NotScored(u64),
+    #[error("Answer survey {0} first: its correct answers are only shown to those who did")]
+    NotAnswered(u64),
 }
 
 /// A participant's answers to one survey: the body of a submit request.
@@ -143,6 +145,10 @@ pub struct UserAnswer {
 
 /// Every participant's answers to a survey, keyed by question id.
 pub type Results = HashMap<Uuid, Vec<UserAnswer>>;
+
+/// The correct answer of each question of a scored survey, keyed by question
+/// id.
+pub type CorrectAnswers = HashMap<Uuid, Answer>;
 
 /// What a participant got right in a scored survey.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -190,6 +196,17 @@ impl Survey {
 }
 
 impl Survey {
+    /// The correct answer of every question that has one: empty for a survey
+    /// that is not [`scored`](Survey::scored), and for one that does not know
+    /// them (the app's). They only go to a participant who answered.
+    #[must_use]
+    pub fn correct_answers(&self) -> CorrectAnswers {
+        self.questions
+            .iter()
+            .filter_map(|question| Some((question.id, question.correct_answer.clone()?)))
+            .collect()
+    }
+
     /// What each participant got right, best first, then by name. Empty for
     /// a survey that is not [`scored`](Survey::scored). Only a survey that
     /// knows its correct answers (the backend's) can score.
@@ -853,6 +870,16 @@ mod tests {
         survey.questions[0].correct_answer = Some(date(7, 2028));
         survey.questions[1].correct_answer = Some(Answer::Text("Because".into()));
         survey
+    }
+
+    #[test]
+    fn a_scored_survey_lists_its_correct_answers_by_question() {
+        let quiz = quiz();
+        let correct = quiz.correct_answers();
+        assert_eq!(correct.len(), 2);
+        assert_eq!(correct[&quiz.questions[0].id], date(7, 2028));
+        assert_eq!(correct[&quiz.questions[1].id], Answer::Text("Because".into()));
+        assert!(survey().correct_answers().is_empty());
     }
 
     #[test]

@@ -64,6 +64,17 @@ pub fn scores_path(survey_id: u64) -> String {
     format!("/api/surveys/{survey_id}/scores")
 }
 
+/// REST path of the correct answers of a scored survey, for a participant who
+/// answered it: `POST` an [`Entry`] and get the [`CorrectAnswers`], or `403`
+/// like [`entry_path`] for a wrong pass phrase or a name that is not on the
+/// list, and `400` when the name did not answer the survey yet (the correct
+/// answers stay secret until then). It sends the same API key and device id
+/// headers as a submission.
+#[must_use]
+pub fn correct_answers_path(survey_id: u64) -> String {
+    format!("/api/surveys/{survey_id}/correct-answers")
+}
+
 /// REST path asking whether `user` filled in a survey from another device than
 /// the caller's (a name stays bound to that device): `GET` returns a JSON
 /// `bool`. It sends the same API key and device id headers as a submission,

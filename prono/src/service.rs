@@ -1,5 +1,7 @@
 use log::{error, info};
-use prono_api::{Entry, Invalid, Results, Score, Submission, Survey, check_name_parts, check_user_name, same_name};
+use prono_api::{
+    CorrectAnswers, Entry, Invalid, Results, Score, Submission, Survey, check_name_parts, check_user_name, same_name,
+};
 use uuid::Uuid;
 
 use crate::{Error, Repo, Result};
@@ -358,6 +360,31 @@ pub async fn scores(repo: &dyn Repo, survey_id: u64) -> Result<Vec<Score>> {
         return Err(Invalid::NotScored(survey_id).into());
     }
     Ok(survey.scores(&collect_results(repo, &survey).await?))
+}
+
+/// The correct answers of survey `survey_id`, for `entry`'s participant once
+/// they answered it: before that they stay secret, so nobody can look them up
+/// first. Their name and the survey's pass phrase (and name list) identify
+/// them, from whatever device.
+///
+/// # Errors
+///
+/// [`Error::Invalid`] for an unknown survey, a bad name, a survey that is not
+/// scored, or a participant that did not answer it, [`Error::WrongPassPhrase`],
+/// [`Error::NotListed`] when the survey has a name list that lacks the
+/// participant, or a repository error.
+pub async fn correct_answers(repo: &dyn Repo, survey_id: u64, entry: &Entry) -> Result<CorrectAnswers> {
+    let survey = survey(repo, survey_id).await?;
+    check_user_name(&entry.user)?;
+    check_entry(repo, &survey, &entry.user, entry.pass_phrase.as_deref()).await?;
+    if !survey.scored {
+        return Err(Invalid::NotScored(survey_id).into());
+    }
+    let answered = answers_of(repo, &survey, &entry.user).await?;
+    if answered.values().all(Vec::is_empty) {
+        return Err(Invalid::NotAnswered(survey_id).into());
+    }
+    Ok(survey.correct_answers())
 }
 
 /// Checks the survey definition `json` and stores it, replacing the survey
@@ -1217,6 +1244,55 @@ mod tests {
         let err = scores(&repo, SURVEY_ID).await.unwrap_err();
         assert_eq!(err, Error::Invalid(Invalid::NotScored(SURVEY_ID)));
         let err = scores(&repo, 999).await.unwrap_err();
+        assert_eq!(err, Error::Invalid(Invalid::UnknownSurvey(999)));
+    }
+
+    #[tokio::test]
+    async fn the_correct_answers_go_to_a_participant_who_answered() {
+        let repo = MemoryRepo::default();
+        let quiz = upload_survey(&repo, QUIZ).await.unwrap();
+        repo.set_pass_phrase(quiz.id, PASS_PHRASE).await.unwrap();
+        let answers = [Answer::Text("Paris".into()), Answer::Poll("C".into())];
+        let submission = Submission::new("Ann", &quiz, &answers).with_pass_phrase(PASS_PHRASE);
+        submit(&repo, quiz.id, "dev-1", &submission).await.unwrap();
+
+        let correct = correct_answers(&repo, quiz.id, &entry("ann", PASS_PHRASE))
+            .await
+            .unwrap();
+        assert_eq!(correct[&quiz.questions[0].id], Answer::Text("Brussels".into()));
+        assert_eq!(correct[&quiz.questions[1].id], Answer::Poll("Rust".into()));
+    }
+
+    #[tokio::test]
+    async fn the_correct_answers_stay_secret_until_answered() {
+        let repo = MemoryRepo::default();
+        let quiz = upload_survey(&repo, QUIZ).await.unwrap();
+        repo.set_pass_phrase(quiz.id, PASS_PHRASE).await.unwrap();
+        let answers = [Answer::Text("Paris".into()), Answer::Poll("C".into())];
+        let submission = Submission::new("Ann", &quiz, &answers).with_pass_phrase(PASS_PHRASE);
+        submit(&repo, quiz.id, "dev-1", &submission).await.unwrap();
+
+        for (entry, expected) in [
+            (entry("Bob", PASS_PHRASE), Error::Invalid(Invalid::NotAnswered(QUIZ_ID))),
+            (entry("Ann", "wrong"), Error::WrongPassPhrase),
+            (entry("Ann", " "), Error::WrongPassPhrase),
+            (entry(" Ann", PASS_PHRASE), Error::Invalid(Invalid::UserName)),
+        ] {
+            assert_eq!(correct_answers(&repo, QUIZ_ID, &entry).await.unwrap_err(), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn only_a_scored_survey_has_correct_answers() {
+        let repo = repo().await;
+        submit(&repo, SURVEY_ID, "dev-1", &submission("Ann")).await.unwrap();
+        let err = correct_answers(&repo, SURVEY_ID, &entry("Ann", PASS_PHRASE))
+            .await
+            .unwrap_err();
+        assert_eq!(err, Error::Invalid(Invalid::NotScored(SURVEY_ID)));
+        let err = correct_answers(&repo, 999, &entry("Ann", PASS_PHRASE))
+            .await
+            .unwrap_err();
         assert_eq!(err, Error::Invalid(Invalid::UnknownSurvey(999)));
     }
 

@@ -6,7 +6,8 @@ use prono_api::{API_KEY, DEVICE_ID_HEADER, Entry, Submission};
 
 /// Registers the REST endpoints; their paths are [`prono_api::answers_path`],
 /// [`prono_api::surveys_path`], [`prono_api::entry_path`],
-/// [`prono_api::own_answers_path`], [`prono_api::scores_path`] and
+/// [`prono_api::own_answers_path`], [`prono_api::correct_answers_path`],
+/// [`prono_api::scores_path`] and
 /// [`prono_api::user_path`].
 pub fn routes(config: &mut web::ServiceConfig) {
     // A body or path that does not parse is a rejected request like any other: logged, and answered like one.
@@ -19,6 +20,7 @@ pub fn routes(config: &mut web::ServiceConfig) {
         .service(open_surveys)
         .service(enter_survey)
         .service(get_own_answers)
+        .service(get_correct_answers)
         .service(get_answers)
         .service(get_scores)
         .service(get_user);
@@ -78,6 +80,21 @@ async fn get_own_answers(
     authorized_device(&req)?;
     let results = prono::own_results(repo.get_ref(), *survey_id, &entry).await?;
     Ok(HttpResponse::Ok().json(results))
+}
+
+/// The [`prono_api::CorrectAnswers`] of a scored survey, once the participant
+/// answered it: their name and the survey's pass phrase identify them. Same API
+/// key and device id as a submission.
+#[post("/api/surveys/{survey_id}/correct-answers")]
+async fn get_correct_answers(
+    repo: web::Data<dyn Repo>,
+    survey_id: web::Path<u64>,
+    entry: web::Json<Entry>,
+    req: HttpRequest,
+) -> Result<HttpResponse, ApiError> {
+    authorized_device(&req)?;
+    let correct = prono::correct_answers(repo.get_ref(), *survey_id, &entry).await?;
+    Ok(HttpResponse::Ok().json(correct))
 }
 
 /// The [`prono_api::Results`] of a survey: everybody's answers, or only the
@@ -181,7 +198,7 @@ mod tests {
 
     use actix_web::{App, test as actix_test};
     use prono::MemoryRepo;
-    use prono_api::{Answer, Results, Score, Survey, samples};
+    use prono_api::{Answer, CorrectAnswers, Results, Score, Survey, samples};
 
     use super::*;
 
@@ -549,6 +566,48 @@ mod tests {
         let (_, body) = run(vec![open(Some("dev-1"), API_KEY, Some(PASS_PHRASE))]).await;
         assert!(!body.contains("Brussels"));
         assert!(body.contains(r#""scored":true"#));
+    }
+
+    #[actix_web::test]
+    async fn the_correct_answers_go_only_to_a_participant_who_answered() {
+        let quiz = Survey::from_json(QUIZ).unwrap();
+        let ann = Submission::new("Ann", &quiz, &[Answer::Text("Paris".into())]).with_pass_phrase(PASS_PHRASE);
+        let correct =
+            |user, pass_phrase| post_entry(&prono_api::correct_answers_path(QUIZ_ID), "dev-2", user, pass_phrase);
+
+        let (statuses, body) = run(vec![
+            post(QUIZ_ID, Some("dev-1"), API_KEY, &ann),
+            correct("Ann", Some(PASS_PHRASE)),
+        ])
+        .await;
+        assert_eq!(statuses, [StatusCode::OK; 2]);
+        let answers: CorrectAnswers = serde_json::from_str(&body).unwrap();
+        assert_eq!(answers[&quiz.questions[0].id], Answer::Text("Brussels".into()));
+
+        let (statuses, body) = run(vec![
+            post(QUIZ_ID, Some("dev-1"), API_KEY, &ann),
+            correct("Bob", Some(PASS_PHRASE)),
+            correct("Ann", Some("nope")),
+        ])
+        .await;
+        assert_eq!(
+            statuses,
+            [StatusCode::OK, StatusCode::BAD_REQUEST, StatusCode::FORBIDDEN]
+        );
+        assert_eq!(body, "\"Wrong pass phrase\"");
+        let (_, body) = run(vec![correct("Bob", Some(PASS_PHRASE))]).await;
+        assert!(!body.contains("Brussels"));
+
+        // Without the API key nothing is told either.
+        let keyless = actix_test::TestRequest::post()
+            .uri(&prono_api::correct_answers_path(QUIZ_ID))
+            .insert_header((DEVICE_ID_HEADER, "dev-1"))
+            .set_json(Entry {
+                user: "Ann".into(),
+                pass_phrase: Some(PASS_PHRASE.into()),
+            });
+        let (statuses, _) = run(vec![post(QUIZ_ID, Some("dev-1"), API_KEY, &ann), keyless]).await;
+        assert_eq!(statuses[1], StatusCode::UNAUTHORIZED);
     }
 
     #[actix_web::test]

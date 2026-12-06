@@ -216,14 +216,20 @@ fn answering(ui: &mut egui::Ui, survey: &Survey, answers: &mut [Answer], busy: b
 
     // Questions that fit next to their answer share a grid, so the answers line up; a longer
     // one gets the full width, with its answer below.
-    let mut rows: Vec<_> = survey.questions.iter().zip(answers.iter_mut()).collect();
+    let mut rows: Vec<_> = survey
+        .questions
+        .iter()
+        .zip(answers.iter_mut())
+        .enumerate()
+        .map(|(index, (question, answer))| (index + 1, question, answer))
+        .collect();
     for (index, run) in rows
-        .chunk_by_mut(|(a, _), (b, _)| is_stacked(a) == is_stacked(b))
+        .chunk_by_mut(|(a, q, _), (b, r, _)| is_stacked(*a, q) == is_stacked(*b, r))
         .enumerate()
     {
-        if is_stacked(run[0].0) {
-            for (question, answer) in run {
-                ui.label(formatted(ui, &question_label(question), Emphasis::Plain));
+        if is_stacked(run[0].0, run[0].1) {
+            for (number, question, answer) in run {
+                ui.label(formatted(ui, &question_label(*number, question), Emphasis::Plain));
                 answer_input(ui, question, answer);
                 ui.separator();
             }
@@ -232,8 +238,8 @@ fn answering(ui: &mut egui::Ui, survey: &Survey, answers: &mut [Answer], busy: b
                 .num_columns(2)
                 .striped(true)
                 .show(ui, |ui| {
-                    for (question, answer) in run {
-                        ui.label(formatted(ui, &question_label(question), Emphasis::Plain));
+                    for (number, question, answer) in run {
+                        ui.label(formatted(ui, &question_label(*number, question), Emphasis::Plain));
                         answer_input(ui, question, answer);
                         ui.end_row();
                     }
@@ -277,12 +283,17 @@ fn answering(ui: &mut egui::Ui, survey: &Survey, answers: &mut [Answer], busy: b
     action
 }
 
-/// What a question is shown as: its text, and whether it may stay unanswered.
-fn question_label(question: &Question) -> String {
+/// A question's text, numbered from 1 in the order of its survey: `3. What is…`.
+fn numbered(number: usize, text: &str) -> String {
+    format!("{number}. {text}")
+}
+
+/// What question `number` is shown as: its number and text, and whether it may stay unanswered.
+fn question_label(number: usize, question: &Question) -> String {
     if question.answer_optional {
-        format!("{} (optional)", question.text)
+        numbered(number, &format!("{} (optional)", question.text))
     } else {
-        question.text.clone()
+        numbered(number, &question.text)
     }
 }
 
@@ -295,7 +306,7 @@ const ANSWER_PADDING: usize = 50;
 const MAX_ROW_CHARS: usize = 120;
 
 /// Whether `question` is too long to share a row with its answer, so that it is shown above it.
-fn is_stacked(question: &Question) -> bool {
+fn is_stacked(number: usize, question: &Question) -> bool {
     let longest_line = |text: &str| text.lines().map(|line| line.chars().count()).max().unwrap_or(0);
     let widest_answer = if question.kind == AnswerKind::Poll {
         question
@@ -309,7 +320,7 @@ fn is_stacked(question: &Question) -> bool {
     } else {
         0
     };
-    longest_line(&question_label(question)) + widest_answer + ANSWER_PADDING > MAX_ROW_CHARS
+    longest_line(&question_label(number, question)) + widest_answer + ANSWER_PADDING > MAX_ROW_CHARS
 }
 
 fn answer_input(ui: &mut egui::Ui, question: &Question, answer: &mut Answer) {
@@ -371,8 +382,8 @@ fn done(
         return action;
     };
     egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
-        for question in &survey.questions {
-            ui.label(formatted(ui, &question.text, Emphasis::Strong));
+        for (index, question) in survey.questions.iter().enumerate() {
+            ui.label(formatted(ui, &numbered(index + 1, &question.text), Emphasis::Strong));
             let answers = results.get(&question.id).map_or(&[][..], Vec::as_slice);
             if answers.is_empty() {
                 ui.label("No answers yet");
@@ -568,14 +579,14 @@ mod tests {
 
     #[test]
     fn a_short_question_stays_next_to_its_answer() {
-        assert!(!is_stacked(&question("Is Pluto a planet?", &["Yes", "No"])));
-        assert!(!is_stacked(&question("Which language is this app written in?", &[])));
+        assert!(!is_stacked(1, &question("Is Pluto a planet?", &["Yes", "No"])));
+        assert!(!is_stacked(1, &question("Which language is this app written in?", &[])));
     }
 
     #[test]
     fn a_long_question_gets_the_full_width() {
         let text = "Which trait makes `hello(&name)` compile when `name` is a `Box<String>` here?";
-        assert!(is_stacked(&question(text, &[])));
+        assert!(is_stacked(1, &question(text, &[])));
     }
 
     #[test]
@@ -584,16 +595,16 @@ mod tests {
             "It panics with \"attempt to multiply with overflow\"",
             "It does not compile",
         ];
-        assert!(!is_stacked(&question("What happens?", &["Yes", "No"])));
-        assert!(is_stacked(&question("What happens when it is called?", &options)));
+        assert!(!is_stacked(1, &question("What happens?", &["Yes", "No"])));
+        assert!(is_stacked(1, &question("What happens when it is called?", &options)));
     }
 
     #[test]
     fn only_the_longest_line_of_a_question_counts() {
         let two_lines = "`fn square(num: i32) -> i32 { num * num }` is called\nwith 46341 in a release build";
         let one_line = two_lines.replace('\n', " ");
-        assert!(!is_stacked(&question(two_lines, &[])));
-        assert!(is_stacked(&question(&one_line, &[])));
+        assert!(!is_stacked(1, &question(two_lines, &[])));
+        assert!(is_stacked(1, &question(&one_line, &[])));
     }
 
     #[test]

@@ -24,8 +24,8 @@ Feature: Submitting answers
 
   Scenario: Questions with an optional answer are marked
     When I answer the feedback survey as "Sam Smith"
-    Then I see the question "Any remarks (optional)"
-    And I see the question "How was it"
+    Then I see the question "2. Any remarks (optional)"
+    And I see the question "1. How was it"
 
   Scenario: A required question cannot be left blank
     Given I answer the feedback survey as "Sam Smith"

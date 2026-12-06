@@ -22,6 +22,13 @@ The format is documented in `api/src/definition.rs`.
 | `test_all_features.json` | 3           | Every answer type, a `link`, a `name_list` and correct answers             |
 | `rust_quiz.json`         | 4           | A scored 20-question quiz                                                  |
 
+## Writing questions
+
+- A question and its answers share a row, until the longest line of the question plus the widest option
+  (a text field counts as nothing) plus 50 characters is more than 120 characters: then the app shows the question
+  above its answers, over the full width. Nothing to configure.
+- A `\n` in a question starts a new line. Handy to keep a question over 100 characters readable.
+
 ## Tests
 
 `spacex_starship.json` and `rust_course.json` are also compiled into the tests of every crate, through the `samples`

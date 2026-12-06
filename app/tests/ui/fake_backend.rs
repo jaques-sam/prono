@@ -60,6 +60,31 @@ const ESSAY_JSON: &str = r#"{
     ]
 }"#;
 
+/// The survey with questions that are too long to share a row with their answer, and one that is not.
+pub const LONG_TITLE: &str = "Long questions";
+/// A long question: it takes the width of the card, so its options are shown below it.
+pub const LONG_QUESTION: &str =
+    "Which mechanism frees the memory of a value at the end of its scope, without a garbage collector?";
+pub const LONG_OPTION: &str = "Ownership, decided by the compiler at the end of the scope";
+/// A short question, that keeps its options next to it.
+pub const SHORT_QUESTION: &str = "Is Pluto a planet?";
+const LONG_JSON: &str = r#"{
+    "survey_id": 7,
+    "title": "Long questions",
+    "description": "Long questions survey",
+    "questions": [
+        {"question": "Is Pluto a planet?", "answer_type": "poll", "possible_answers": ["Yes", "No"]},
+        {"question": "Which mechanism frees the memory of a value at the end of its scope, without a garbage collector?",
+         "answer_type": "poll",
+         "possible_answers": [
+             "Ownership, decided by the compiler at the end of the scope",
+             "A tracing garbage collector that runs whenever the heap is full",
+             "Manual `free` calls that the compiler only checks are present"
+         ]},
+        {"question": "Which crate gives Rust a single\nframework for desktop and web apps?", "answer_type": "text"}
+    ]
+}"#;
+
 /// How the fake server reacts to requests.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Health {
@@ -103,6 +128,7 @@ impl FakeBackend {
             QUIZ_JSON,
             FEEDBACK_JSON,
             ESSAY_JSON,
+            LONG_JSON,
             samples::PERSONAL_JSON,
         ]);
         for survey in Self::now(prono::surveys(&repo)).expect("the surveys are valid") {

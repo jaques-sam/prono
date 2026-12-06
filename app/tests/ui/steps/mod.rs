@@ -5,6 +5,7 @@ mod common;
 mod dates;
 mod layout;
 mod poll;
+mod questions;
 mod results;
 mod scores;
 mod submit;

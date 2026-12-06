@@ -213,20 +213,32 @@ fn start(ui: &mut egui::Ui, state: &mut State, warning: Option<&str>) -> Option<
 fn answering(ui: &mut egui::Ui, survey: &Survey, answers: &mut [Answer], busy: bool) -> Option<Action> {
     survey_heading(ui, survey);
 
-    egui::Grid::new("questions")
-        .num_columns(2)
-        .striped(true)
-        .show(ui, |ui| {
-            for (question, answer) in survey.questions.iter().zip(answers.iter_mut()) {
-                if question.answer_optional {
-                    ui.label(format!("{} (optional)", question.text));
-                } else {
-                    ui.label(&question.text);
-                }
+    // Questions that fit next to their answer share a grid, so the answers line up; a longer
+    // one gets the full width, with its answer below.
+    let mut rows: Vec<_> = survey.questions.iter().zip(answers.iter_mut()).collect();
+    for (index, run) in rows
+        .chunk_by_mut(|(a, _), (b, _)| is_stacked(a) == is_stacked(b))
+        .enumerate()
+    {
+        if is_stacked(run[0].0) {
+            for (question, answer) in run {
+                ui.label(question_label(question));
                 answer_input(ui, question, answer);
-                ui.end_row();
+                ui.separator();
             }
-        });
+        } else {
+            egui::Grid::new(("questions", index))
+                .num_columns(2)
+                .striped(true)
+                .show(ui, |ui| {
+                    for (question, answer) in run {
+                        ui.label(question_label(question));
+                        answer_input(ui, question, answer);
+                        ui.end_row();
+                    }
+                });
+        }
+    }
 
     let action = ui
         .horizontal(|ui| {
@@ -262,6 +274,41 @@ fn answering(ui: &mut egui::Ui, survey: &Survey, answers: &mut [Answer], busy: b
     }
 
     action
+}
+
+/// What a question is shown as: its text, and whether it may stay unanswered.
+fn question_label(question: &Question) -> String {
+    if question.answer_optional {
+        format!("{} (optional)", question.text)
+    } else {
+        question.text.clone()
+    }
+}
+
+/// The room, in characters, an answer needs next to its question: a text field, or the radio
+/// button of an option.
+const ANSWER_PADDING: usize = 50;
+
+/// The most characters a question, its widest answer and the [`ANSWER_PADDING`] may take in a
+/// row. Beyond it the answer would not fit next to the question.
+const MAX_ROW_CHARS: usize = 120;
+
+/// Whether `question` is too long to share a row with its answer, so that it is shown above it.
+fn is_stacked(question: &Question) -> bool {
+    let longest_line = |text: &str| text.lines().map(|line| line.chars().count()).max().unwrap_or(0);
+    let widest_answer = if question.kind == AnswerKind::Poll {
+        question
+            .possible_answers
+            .iter()
+            .map(String::as_str)
+            .chain([question.other_label()])
+            .map(longest_line)
+            .max()
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    longest_line(&question_label(question)) + widest_answer + ANSWER_PADDING > MAX_ROW_CHARS
 }
 
 fn answer_input(ui: &mut egui::Ui, question: &Question, answer: &mut Answer) {
@@ -502,5 +549,49 @@ mod tests {
         harness.run();
 
         assert!(top.get() < before - 100.0, "before: {before}, after: {}", top.get());
+    }
+
+    fn question(text: &str, options: &[&str]) -> Question {
+        let kind = if options.is_empty() { "text" } else { "poll" };
+        let survey = serde_json::json!({
+            "survey_id": 1,
+            "title": "t",
+            "description": "d",
+            "questions": [{ "question": text, "answer_type": kind, "possible_answers": options }],
+        });
+        Survey::from_json(&survey.to_string())
+            .expect("a valid survey")
+            .questions
+            .remove(0)
+    }
+
+    #[test]
+    fn a_short_question_stays_next_to_its_answer() {
+        assert!(!is_stacked(&question("Is Pluto a planet?", &["Yes", "No"])));
+        assert!(!is_stacked(&question("Which language is this app written in?", &[])));
+    }
+
+    #[test]
+    fn a_long_question_gets_the_full_width() {
+        let text = "Which trait makes `hello(&name)` compile when `name` is a `Box<String>` here?";
+        assert!(is_stacked(&question(text, &[])));
+    }
+
+    #[test]
+    fn long_answers_stack_a_question_that_would_fit_alone() {
+        let options = [
+            "It panics with \"attempt to multiply with overflow\"",
+            "It does not compile",
+        ];
+        assert!(!is_stacked(&question("What happens?", &["Yes", "No"])));
+        assert!(is_stacked(&question("What happens when it is called?", &options)));
+    }
+
+    #[test]
+    fn only_the_longest_line_of_a_question_counts() {
+        let two_lines = "`fn square(num: i32) -> i32 { num * num }` is called\nwith 46341 in a release build";
+        let one_line = two_lines.replace('\n', " ");
+        assert!(!is_stacked(&question(two_lines, &[])));
+        assert!(is_stacked(&question(&one_line, &[])));
     }
 }

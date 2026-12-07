@@ -354,7 +354,7 @@ impl State {
         let name = self.full_name().ok()?;
         match &self.name_check.answer {
             Some((asked, Some(true))) if *asked == name => Some(format!(
-                "For security reasons, \"{name}\" can only fill in surveys on the device it first answered from: \
+                "For security reasons, \"{name}\" can only fill in surveys on the device it first answered from:\n \
                  here you can only see the surveys it filled in. If that was not you, please use another name."
             )),
             _ => None,

@@ -87,15 +87,15 @@
       "correct_answer": "\"other\""
     },
     {
-      "question": "In `cond.then_some(a).unwrap_or(b)`, when is the expression `b` evaluated?",
+      "question": "`mod shapes { fn area() {} pub fn perimeter() {} }`\nWhich of these functions can its parent module call?",
       "answer_type": "poll",
       "possible_answers": [
-        "Only when `cond` is false, like the `else` branch of an `if`",
-        "Always, before `unwrap_or` is even called, also when `cond` is true",
-        "Never: `unwrap_or` is lazy and only takes a closure",
-        "Only in debug builds, release builds optimise it away semantically"
+        "Both: items in a module in the same crate are visible to the whole crate",
+        "Only `shapes::perimeter()`: items are private by default",
+        "Only `shapes::area()`: items without `pub` are visible within the crate",
+        "Neither: a `mod` must itself be declared `pub` first"
       ],
-      "correct_answer": "Always, before `unwrap_or` is even called, also when `cond` is true"
+      "correct_answer": "Only `shapes::perimeter()`: items are private by default"
     },
     {
       "question": "A `match` has to cover every possible value of the matched type, or it does not compile. What is this property called? (one word)",

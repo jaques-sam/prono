@@ -48,6 +48,8 @@ It has the following functionality:
   - `users show`
   - `users reset-device <name>`: takes the user off their device (`Users.device_id` becomes `NULL`), keeping their
     answers: they can fill in surveys from whatever device next, and the first device they submit from is theirs again
+  - `users rename <name> <new name>`: renames the user ("First Last", not taken by another user, case aside),
+    keeping their device and answers (*Rename a user* in the menu, after confirming)
   - `users delete <name>`: the user and all their answers
 
 

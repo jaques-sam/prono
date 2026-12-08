@@ -109,6 +109,13 @@ pub enum UserAction {
         /// Username to reset
         name: String,
     },
+    /// Rename a user, keeping their device and answers
+    Rename {
+        /// Username to rename
+        name: String,
+        /// The new username, as "First Last"
+        new_name: String,
+    },
     /// Delete a user and all their answers
     Delete {
         /// Username to delete

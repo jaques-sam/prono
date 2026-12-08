@@ -307,6 +307,24 @@ impl Repo for MysqlRepo {
         Ok(true)
     }
 
+    async fn rename_user(&self, user: &str, new_name: &str) -> Result<bool> {
+        // See `reset_device` for why the user is looked up first.
+        let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM Users WHERE user_name = ? LIMIT 1")
+            .bind(user)
+            .fetch_optional(&self.pool)
+            .await?;
+        if exists.is_none() {
+            return Ok(false);
+        }
+        sqlx::query("UPDATE Users SET user_name = ? WHERE user_name = ?")
+            .bind(new_name)
+            .bind(user)
+            .execute(&self.pool)
+            .await?;
+        info!("Renamed user '{user}' to '{new_name}'");
+        Ok(true)
+    }
+
     async fn users(&self) -> Result<Vec<String>> {
         Ok(sqlx::query_scalar("SELECT user_name FROM Users")
             .fetch_all(&self.pool)

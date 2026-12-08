@@ -107,6 +107,11 @@ pub trait Repo: Send + Sync {
     /// Returns whether the user exists.
     async fn reset_device(&self, user: &str) -> Result<bool>;
 
+    /// Renames `user` to `new_name`; their device and answers stay. Does not
+    /// check `new_name`, nor whether another user has it. Returns whether
+    /// `user` exists.
+    async fn rename_user(&self, user: &str, new_name: &str) -> Result<bool>;
+
     /// The names of all participants.
     async fn users(&self) -> Result<Vec<String>>;
 

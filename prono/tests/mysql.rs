@@ -85,6 +85,17 @@ async fn answers_round_trip_by_uuid_and_duplicates_are_refused() {
     );
     assert!(!repo.reset_device("it-nobody-has-this-name").await.unwrap());
 
+    // Renamed: the device and the answers follow the new name.
+    let renamed = format!("{user}-renamed");
+    assert!(repo.rename_user(&user, &renamed).await.unwrap());
+    assert!(!repo.rename_user(&user, "it-nobody-has-this-name").await.unwrap());
+    assert_eq!(
+        repo.device_of(&renamed).await.unwrap().as_deref(),
+        Some(new_device.as_str())
+    );
+    assert_eq!(repo.answers(&question1).await.unwrap()[0].user, renamed);
+    let user = renamed;
+
     repo.delete_user(&user).await.unwrap();
     assert_eq!(repo.answers(&question1).await.unwrap(), Vec::<UserAnswer>::new());
 }

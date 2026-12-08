@@ -4,7 +4,7 @@
 use std::iter::once;
 
 use prono::{ListedName, Repo};
-use prono_api::{Answer, Question, Results, Survey, check_name_parts, same_name};
+use prono_api::{Answer, Question, Results, Survey, check_name_parts, check_user_name, same_name};
 
 use crate::commands::{Commands, NameAction, SurveyAction, UserAction};
 use crate::mail::{Mail, Mailer, SURVEY_URL};
@@ -521,6 +521,18 @@ async fn users(repo: &dyn Repo, action: UserAction) -> Result<String, String> {
             Ok(format!(
                 "The device of '{name}' is reset: the next device they submit from becomes theirs."
             ))
+        }
+        UserAction::Rename { name, new_name } => {
+            check_user_name(&new_name).map_err(|e| e.to_string())?;
+            let taken = repo.users().await.map_err(|e| e.to_string())?;
+            // Only the same user may keep the name, to change its case.
+            if taken.iter().any(|u| same_name(u, &new_name) && !same_name(u, &name)) {
+                return Err(format!("'{new_name}' is already taken by another user"));
+            }
+            if !repo.rename_user(&name, &new_name).await.map_err(|e| e.to_string())? {
+                return Err(format!("Unknown user '{name}'"));
+            }
+            Ok(format!("User '{name}' renamed to '{new_name}'."))
         }
         UserAction::Delete { name } => {
             repo.delete_user(&name).await.map_err(|e| e.to_string())?;
@@ -1161,6 +1173,42 @@ mod tests {
         assert_eq!(repo.users().await.unwrap(), ["Alice Adams"]);
 
         assert_eq!(err(&repo, reset("Bob Ray")).await, "Unknown user 'Bob Ray'");
+    }
+
+    #[tokio::test]
+    async fn a_user_is_renamed_to_a_free_valid_name_only() {
+        let repo = repo();
+        repo.save_answers("Alice Adams", "dev-1", &[]).await.unwrap();
+        repo.save_answers("Bob Ray", "dev-2", &[]).await.unwrap();
+        let rename = |name: &str, new_name: &str| Commands::Users {
+            action: UserAction::Rename {
+                name: name.into(),
+                new_name: new_name.into(),
+            },
+        };
+
+        assert_eq!(
+            ok(&repo, rename("alice adams", "Alice Baker")).await,
+            "User 'alice adams' renamed to 'Alice Baker'."
+        );
+        assert_eq!(repo.users().await.unwrap(), ["Alice Baker", "Bob Ray"]);
+        // The device stays.
+        assert_eq!(repo.device_of("Alice Baker").await.unwrap().as_deref(), Some("dev-1"));
+
+        // A user may change the case of their own name.
+        ok(&repo, rename("Alice Baker", "ALICE BAKER")).await;
+        assert_eq!(repo.users().await.unwrap(), ["ALICE BAKER", "Bob Ray"]);
+
+        assert_eq!(
+            err(&repo, rename("Bob Ray", "alice baker")).await,
+            "'alice baker' is already taken by another user"
+        );
+        assert!(err(&repo, rename("Bob Ray", " ")).await.contains("name"));
+        assert_eq!(
+            err(&repo, rename("Cy Young", "Cy Yung")).await,
+            "Unknown user 'Cy Young'"
+        );
+        assert_eq!(repo.users().await.unwrap(), ["ALICE BAKER", "Bob Ray"]);
     }
 
     #[tokio::test]

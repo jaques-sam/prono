@@ -262,7 +262,12 @@ async fn pick_listed(
 }
 
 async fn users_menu(repo: &dyn Repo, mailer: &dyn Mailer, prompt: &mut impl Prompt) {
-    let choices = ["Show all users", "Reset the device of a user", "Delete a user"];
+    let choices = [
+        "Show all users",
+        "Reset the device of a user",
+        "Rename a user",
+        "Delete a user",
+    ];
     while let Some(choice) = pick(prompt, "Users (Esc goes back)", &choices) {
         let action = if choice == 0 {
             UserAction::Show
@@ -274,28 +279,37 @@ async fn users_menu(repo: &dyn Repo, mailer: &dyn Mailer, prompt: &mut impl Prom
                     continue;
                 }
             };
-            let reset = choice == 1;
-            let question = if reset {
-                "Reset the device of which user?"
-            } else {
-                "Delete which user?"
+            let question = match choice {
+                1 => "Reset the device of which user?",
+                2 => "Rename which user?",
+                _ => "Delete which user?",
             };
             let Some(name) = pick_one(prompt, question, users, "No users found.") else {
                 continue;
             };
-            let sure = if reset {
-                format!("Let '{name}' fill in surveys from whatever device next?")
-            } else {
-                format!("Delete '{name}' and all their answers?")
+            let (sure, action) = match choice {
+                1 => (
+                    format!("Let '{name}' fill in surveys from whatever device next?"),
+                    UserAction::ResetDevice { name },
+                ),
+                2 => {
+                    let Some(new_name) = prompt.text("The new name (First Last):") else {
+                        continue;
+                    };
+                    (
+                        format!("Rename '{name}' to '{new_name}'?"),
+                        UserAction::Rename { name, new_name },
+                    )
+                }
+                _ => (
+                    format!("Delete '{name}' and all their answers?"),
+                    UserAction::Delete { name },
+                ),
             };
             if !prompt.confirm(&sure) {
                 continue;
             }
-            if reset {
-                UserAction::ResetDevice { name }
-            } else {
-                UserAction::Delete { name }
-            }
+            action
         };
         execute(repo, mailer, prompt, Commands::Users { action }).await;
     }
@@ -666,6 +680,44 @@ mod tests {
         );
         assert_eq!(repo.device_of("alice").await.unwrap(), None);
         assert_eq!(repo.users().await.unwrap(), ["alice"]);
+    }
+
+    #[tokio::test]
+    async fn a_user_is_renamed_after_confirming() {
+        let repo = repo();
+        repo.save_answers("alice", "dev-1", &[]).await.unwrap();
+
+        // Declined: nothing happens.
+        navigate(
+            &repo,
+            [
+                Pick("Users"),
+                Pick("Rename"),
+                Pick("alice"),
+                Type("Alice Adams"),
+                No,
+                Back,
+                Back,
+            ],
+        )
+        .await;
+        assert_eq!(repo.users().await.unwrap(), ["alice"]);
+
+        let script = navigate(
+            &repo,
+            [
+                Pick("Users"),
+                Pick("Rename"),
+                Pick("alice"),
+                Type("Alice Adams"),
+                Yes,
+                Back,
+                Back,
+            ],
+        )
+        .await;
+        assert_eq!(script.shown, ["User 'alice' renamed to 'Alice Adams'."]);
+        assert_eq!(repo.users().await.unwrap(), ["Alice Adams"]);
     }
 
     #[tokio::test]

@@ -242,6 +242,19 @@ impl Repo for MemoryRepo {
         Ok(true)
     }
 
+    async fn rename_user(&self, user: &str, new_name: &str) -> Result<bool> {
+        let mut state = self.state();
+        let State { users, answers, .. } = &mut *state;
+        let Some((name, _)) = users.iter_mut().find(|(u, _)| prono_api::same_name(u, user)) else {
+            return Ok(false);
+        };
+        let old = std::mem::replace(name, new_name.to_string());
+        for (u, _, _) in answers.iter_mut().filter(|(u, _, _)| *u == old) {
+            *u = new_name.to_string();
+        }
+        Ok(true)
+    }
+
     async fn users(&self) -> Result<Vec<String>> {
         Ok(self.state().users.iter().map(|(u, _)| u.clone()).collect())
     }
@@ -324,6 +337,18 @@ mod tests {
                 answer: text("a")
             }]
         );
+    }
+
+    #[tokio::test]
+    async fn a_renamed_user_keeps_device_and_answers() {
+        let repo = MemoryRepo::default();
+        assert!(!repo.rename_user("alice", "bob").await.unwrap());
+        repo.save_answers("alice", "dev-1", &[(Q1, text("a"))]).await.unwrap();
+
+        assert!(repo.rename_user("ALICE", "bob").await.unwrap());
+        assert_eq!(repo.users().await.unwrap(), ["bob"]);
+        assert_eq!(repo.device_of("bob").await.unwrap().as_deref(), Some("dev-1"));
+        assert_eq!(repo.answers(&question(Q1)).await.unwrap()[0].user, "bob");
     }
 
     #[tokio::test]

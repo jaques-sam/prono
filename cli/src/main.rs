@@ -87,6 +87,16 @@ mod tests {
             })
         );
         assert!(parse(&["users", "reset-device"]).is_err());
+        assert_eq!(
+            parse(&["users", "rename", "alice", "Alice Adams"]).unwrap(),
+            Some(Commands::Users {
+                action: UserAction::Rename {
+                    name: "alice".into(),
+                    new_name: "Alice Adams".into()
+                }
+            })
+        );
+        assert!(parse(&["users", "rename", "alice"]).is_err());
     }
 
     #[test]

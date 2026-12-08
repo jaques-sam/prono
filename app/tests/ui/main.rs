@@ -10,6 +10,7 @@
 mod fake_backend;
 mod steps;
 mod world;
+mod world_debug;
 
 use cucumber::World as _;
 use world::World;

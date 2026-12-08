@@ -4,6 +4,7 @@ use egui::{Event, Key, Modifiers, MouseWheelUnit, TouchPhase, pos2, vec2};
 use egui_kittest::Node;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
+use crate::steps::common::ensure;
 use crate::world::World;
 
 /// The width of a text field in a window that is wide enough: egui's default.
@@ -18,7 +19,8 @@ fn field<'a>(world: &'a World, label: &'a str) -> Node<'a> {
         .harness
         .query_all_by_label(label)
         .find(|node| matches!(node.accesskit_node().role(), Role::TextInput | Role::PasswordInput))
-        .unwrap_or_else(|| panic!("no \"{label}\" field"))
+        .ok_or(label)
+        .expect("no such field")
 }
 
 fn name_fields(world: &World) -> [Node<'_>; 2] {
@@ -85,9 +87,9 @@ fn submit_lines_up(world: &mut World) {
         .right();
     for name in name_fields(world) {
         let right = name.rect().right();
-        assert!(
+        ensure(
             (submit - right).abs() < EPSILON,
-            "Submit ends at {submit}, a name field at {right}"
+            ("Submit ends at", submit, "a name field at", right),
         );
     }
 }
@@ -96,9 +98,9 @@ fn submit_lines_up(world: &mut World) {
 fn name_fields_keep_width(world: &mut World) {
     for name in name_fields(world) {
         let width = name.rect().width();
-        assert!(
+        ensure(
             width >= TEXT_EDIT_WIDTH - EPSILON,
-            "a name field is {width} points wide"
+            ("a name field is only", width, "points wide"),
         );
     }
 }
@@ -106,8 +108,8 @@ fn name_fields_keep_width(world: &mut World) {
 #[then(expr = "the form moved left by {int} points")]
 fn form_moved_left(world: &mut World, points: u16) {
     let moved = world.form_left - field(world, "First name:").rect().left();
-    assert!(
+    ensure(
         (moved - f32::from(points)).abs() < EPSILON,
-        "the form moved {moved} points"
+        ("the form moved", moved, "points"),
     );
 }

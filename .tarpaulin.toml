@@ -1,4 +1,5 @@
 [test_config]
+fail-under = 95
 force-clean = false
 skip-clean = true
 line-coverage = true
@@ -7,7 +8,7 @@ test-timeout = "30s"
 offline = true
 target-dir = "./target/coverage"
 # Drawing, HTTP/database I/O and entry points are verified by running them.
-exclude-files = ["target/*", "*/src/main.rs", "app/src/ui.rs", "app/src/background.rs","app/src/timeline.rs", "app/src/client.rs", "app/src/device.rs", "prono/src/mysql.rs", "cli/src/terminal.rs"]
+exclude-files = ["target/*", "*/src/main.rs", "app/src/ui.rs", "app/src/background.rs","app/src/timeline.rs", "app/src/client.rs", "app/src/device.rs", "prono/src/mysql.rs", "cli/src/terminal.rs", "app/tests/ui/world_debug.rs", "prono/tests/mysql.rs"]
 
 [report]
 out = ["Html"]

@@ -13,6 +13,7 @@ target_wasm
 .lycheecache
 
 tarpaulin-report.html
+lcov.info
 
 temp
 

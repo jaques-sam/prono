@@ -91,7 +91,7 @@ const LONG_JSON: &str = r#"{
 }"#;
 
 /// How the fake server reacts to requests.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub enum Health {
     Online,
     /// Requests fail as if the server could not be reached.
@@ -182,14 +182,12 @@ impl FakeBackend {
         self.results.set(Health::Hanging);
     }
 
-    /// `user` answered every question of survey `survey_id` earlier, from
-    /// `device_id`: dates predict `month`/`year`, polls pick their first
-    /// option, text questions say "text".
+    /// `user` answered every question of survey `survey_id`, which has date
+    /// questions only, earlier from `device_id`: each predicts `month`/`year`.
     pub fn seed(&self, survey_id: u64, user: &str, device_id: &str, month: u8, year: u16) {
-        self.seed_answers(survey_id, user, device_id, |question| match question.kind {
-            AnswerKind::PredictionDate => Answer::PredictionDate { day: None, month, year },
-            AnswerKind::Text => Answer::Text("text".into()),
-            AnswerKind::Poll => Answer::Poll(question.possible_answers[0].clone()),
+        self.seed_answers(survey_id, user, device_id, |question| {
+            assert_eq!(question.kind, AnswerKind::PredictionDate, "only dates are seeded");
+            Answer::PredictionDate { day: None, month, year }
         });
     }
 

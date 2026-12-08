@@ -91,54 +91,38 @@ enum CorrectAnswerFile {
 }
 
 impl QuestionFile {
+    /// An error about this question, worded `question "<text>" <reason>`.
+    fn invalid<E: serde::de::Error>(&self, reason: impl std::fmt::Display) -> E {
+        E::custom(format!("question \"{}\" {reason}", self.question))
+    }
+
     fn check<E: serde::de::Error>(&self) -> Result<(), E> {
         if self.answer_optional && self.answer_type == AnswerKind::PredictionDate {
-            return Err(E::custom(format!(
-                "question \"{}\" is a prediction_date, which is always filled in: its answer cannot be optional",
-                self.question
-            )));
+            return Err(self.invalid("is a prediction_date, which is always filled in: it cannot be optional"));
         }
         if self.multiline && self.answer_type != AnswerKind::Text {
-            return Err(E::custom(format!(
-                "question \"{}\" is not a text question, it cannot be multiline",
-                self.question
-            )));
+            return Err(self.invalid("is not a text question, it cannot be multiline"));
         }
         let options = &self.possible_answers;
         let is_poll = self.answer_type == AnswerKind::Poll;
         if is_poll && options.is_empty() {
-            return Err(E::custom(format!(
-                "poll question \"{}\" needs possible_answers",
-                self.question
-            )));
+            return Err(self.invalid("is a poll, it needs possible_answers"));
         }
         if !is_poll && !options.is_empty() {
-            return Err(E::custom(format!(
-                "question \"{}\" is not a poll, it cannot have possible_answers",
-                self.question
-            )));
+            return Err(self.invalid("is not a poll, it cannot have possible_answers"));
         }
         let mut seen = HashSet::new();
         for option in options {
             if option.trim() != option || option.is_empty() || !seen.insert(option) {
-                return Err(E::custom(format!(
-                    "possible answer \"{option}\" of \"{}\" must be non-blank, trimmed and unique",
-                    self.question
-                )));
+                return Err(self.invalid(format_args!("has an invalid possible answer: {option:?}")));
             }
         }
         if let Some(label) = &self.other_label {
             if !is_poll {
-                return Err(E::custom(format!(
-                    "question \"{}\" is not a poll, it cannot have an other_label",
-                    self.question
-                )));
+                return Err(self.invalid("is not a poll, it cannot have an other_label"));
             }
             if label.trim() != label || label.is_empty() {
-                return Err(E::custom(format!(
-                    "the other_label \"{label}\" of \"{}\" must be non-blank and trimmed",
-                    self.question
-                )));
+                return Err(self.invalid(format_args!("has the other_label \"{label}\": non-blank and trimmed")));
             }
         }
         Ok(())
@@ -146,21 +130,12 @@ impl QuestionFile {
 
     /// The correct answer as an [`Answer`] of the question's kind.
     fn correct_answer<E: serde::de::Error>(&self) -> Result<Option<Answer>, E> {
-        let invalid = || {
-            E::custom(format!(
-                "the correct answer of \"{}\" does not fit a {:?} question",
-                self.question, self.answer_type
-            ))
-        };
         let answer = match (&self.correct_answer, self.answer_type) {
             (None, _) => return Ok(None),
             (Some(CorrectAnswerFile::Text(text)), AnswerKind::Text) => Answer::Text(text.clone()),
             (Some(CorrectAnswerFile::Text(text)), AnswerKind::Poll) => {
                 if !self.possible_answers.contains(text) {
-                    return Err(E::custom(format!(
-                        "the correct answer of \"{}\" must be one of its possible_answers",
-                        self.question
-                    )));
+                    return Err(self.invalid("has a correct answer that is not one of its possible_answers"));
                 }
                 Answer::Poll(text.clone())
             }
@@ -169,13 +144,18 @@ impl QuestionFile {
                 month: *month,
                 year: *year,
             },
-            _ => return Err(invalid()),
+            _ => return Err(self.invalid_correct_answer()),
         };
         if answer.is_valid_for(self.answer_type) {
             Ok(Some(answer))
         } else {
-            Err(invalid())
+            Err(self.invalid_correct_answer())
         }
+    }
+
+    fn invalid_correct_answer<E: serde::de::Error>(&self) -> E {
+        let kind = self.answer_type;
+        self.invalid(format_args!("has a correct answer unfit for a {kind:?} question"))
     }
 }
 

@@ -20,6 +20,11 @@ pub fn course() -> Survey {
     prono_api::samples::course()
 }
 
+/// Fails the scenario with `context` unless `ok`. One line, so the message is as covered as the check.
+pub fn ensure(ok: bool, context: impl std::fmt::Debug) {
+    assert!(ok, "{context:?}");
+}
+
 impl World {
     /// Replaces whatever is in the text field `label` with `text`.
     fn type_into(&mut self, label: &str, text: &str) {

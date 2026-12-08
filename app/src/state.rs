@@ -1646,4 +1646,45 @@ mod tests {
         state.apply(Action::ChooseAnotherSurvey, &backend);
         assert_eq!(state.correct_answers, None);
     }
+
+    #[test]
+    fn unanswered_results_scores_and_correct_answers_are_awaited_once() {
+        let backend = FakeBackend::new(None)
+            .with_results(None)
+            .with_scores(None)
+            .with_correct_answers(None);
+        for (stage, results, scores) in [(0, false, false), (1, true, false), (2, true, true)] {
+            let mut state = done_with(scored_survey());
+            state.results = results.then(Results::new);
+            state.scores = scores.then(Vec::new);
+            for _ in 0..3 {
+                state.poll(&backend);
+            }
+            assert!(state.is_busy());
+            let asked = (
+                backend.results_requests.get(),
+                backend.scores_requests.get(),
+                backend.correct_requests.borrow().len(),
+            );
+            let expected = [(1, 0, 0), (1, 1, 0), (1, 1, 1)][stage];
+            assert_eq!(asked, expected);
+        }
+    }
+
+    #[test]
+    fn only_a_survey_being_answered_or_shown_is_current() {
+        assert_eq!(State::default().survey(), None);
+        assert_eq!(done_with(sample(SURVEY_ID)).survey(), Some(&sample(SURVEY_ID)));
+    }
+
+    #[test]
+    fn a_submission_that_lands_after_leaving_the_survey_changes_nothing() {
+        let mut state = State {
+            request: Some(Request::Submit(Pending::ready(Ok(())))),
+            ..State::default()
+        };
+        state.poll(&FakeBackend::new(None));
+        assert!(matches!(state.phase, Phase::Start));
+        assert!(state.request.is_none());
+    }
 }

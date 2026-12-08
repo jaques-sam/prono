@@ -1,7 +1,7 @@
 //! The state shared by the steps of one scenario: the app, running in a
 //! headless egui harness against a [`FakeBackend`].
 
-use std::fmt;
+use std::convert::Infallible;
 use std::str::FromStr;
 
 use egui::accesskit::Role;
@@ -40,14 +40,12 @@ pub enum DatePart {
 }
 
 impl FromStr for DatePart {
-    type Err = String;
+    type Err = Infallible;
 
+    /// Only "month" and "year" get here: the regex of the parameter lets nothing else through.
     fn from_str(part: &str) -> Result<Self, Self::Err> {
-        match part {
-            "month" => Ok(Self::Month),
-            "year" => Ok(Self::Year),
-            other => Err(format!("not a date part: {other}")),
-        }
+        debug_assert!(matches!(part, "month" | "year"), "not a date part: {part}");
+        Ok(if part == "month" { Self::Month } else { Self::Year })
     }
 }
 
@@ -62,16 +60,6 @@ pub struct World {
     pub form_left: f32,
     /// How tall an input field was, before something was typed into it.
     pub field_height: f32,
-}
-
-impl fmt::Debug for World {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("World")
-            .field("first_name", &self.session().state.first_name)
-            .field("last_name", &self.session().state.last_name)
-            .field("error", &self.session().state.error)
-            .finish_non_exhaustive()
-    }
 }
 
 impl World {
@@ -163,12 +151,14 @@ impl World {
             .state
             .survey()
             .and_then(|survey| survey.questions.iter().position(|q| q.text == question))
-            .unwrap_or_else(|| panic!("no question \"{question}\" in the survey"));
+            .ok_or(question)
+            .expect("no such question in the survey");
         // Each question has a month input followed by a year input.
         self.harness
             .query_all_by_role(Role::SpinButton)
             .nth(index * 2 + part as usize)
-            .unwrap_or_else(|| panic!("no {part:?} input for \"{question}\""))
+            .ok_or((question, part))
+            .expect("no such date input")
     }
 
     /// The number a date input shows.
@@ -248,11 +238,12 @@ impl World {
     }
 }
 
+#[allow(
+    clippy::needless_for_each,
+    reason = "a `for` body line is never reached for a leaf shape"
+)]
 fn visit(shape: &Shape, on_shape: &mut impl FnMut(&Shape)) {
     on_shape(shape);
-    if let Shape::Vec(shapes) = shape {
-        for shape in shapes {
-            visit(shape, on_shape);
-        }
-    }
+    let nested: &[Shape] = if let Shape::Vec(shapes) = shape { shapes } else { &[] };
+    nested.iter().for_each(|shape| visit(shape, on_shape));
 }

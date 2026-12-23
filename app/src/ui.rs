@@ -648,14 +648,17 @@ mod tests {
 
     #[test]
     fn the_text_of_every_shipped_survey_can_be_drawn() {
+        use skrifa::MetadataProvider as _;
+
         // The fonts egui draws with by default, which the app does not change.
         let fonts = egui::FontDefinitions::default();
         let can_draw = |c: char| {
             fonts.families[&egui::FontFamily::Proportional].iter().any(|name| {
-                let face = ttf_parser::Face::parse(&fonts.font_data[name].font, 0).expect("a valid font");
-                face.glyph_index(c).is_some()
+                let font = skrifa::FontRef::from_index(&fonts.font_data[name].font, 0).expect("a valid font");
+                font.charmap().map(c).is_some()
             })
         };
+        assert!(!can_draw('\u{10ffff}'), "a character no font has must be noticed");
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../surveys");
         for entry in std::fs::read_dir(dir).expect("the surveys folder") {
             let path = entry.expect("a directory entry").path();

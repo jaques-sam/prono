@@ -1,11 +1,11 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use log::info;
 use prono_api::{Answer, AnswerKind, Question, UserAnswer};
 use sqlx::Row;
 use sqlx::mysql::{MySqlConnectOptions, MySqlPool, MySqlPoolOptions};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{DbConfig, Error, ListedName, Repo, Result};
@@ -201,7 +201,7 @@ impl Repo for MysqlRepo {
         Ok(true)
     }
 
-    async fn mark_invited(&self, survey_id: u64, first_name: &str, last_name: &str, at: DateTime<Utc>) -> Result<()> {
+    async fn mark_invited(&self, survey_id: u64, first_name: &str, last_name: &str, at: OffsetDateTime) -> Result<()> {
         sqlx::query(
             "UPDATE SurveyAllowedUser SET invited_at = ? WHERE survey_id = ? AND first_name = ? AND last_name = ?",
         )
@@ -215,7 +215,7 @@ impl Repo for MysqlRepo {
     }
 
     async fn allowed_users(&self, survey_id: u64) -> Result<Vec<ListedName>> {
-        type Row = (String, String, Option<String>, Option<String>, Option<DateTime<Utc>>);
+        type Row = (String, String, Option<String>, Option<String>, Option<OffsetDateTime>);
         let rows: Vec<Row> = sqlx::query_as(
             "SELECT first_name, last_name, pass_phrase, email, invited_at FROM SurveyAllowedUser WHERE survey_id = ?
              ORDER BY last_name, first_name",

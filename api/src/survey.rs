@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
 
-use chrono::Datelike;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -277,10 +276,10 @@ impl AnswerKind {
             AnswerKind::Text => Answer::Text(String::new()),
             AnswerKind::Poll => Answer::Poll(String::new()),
             AnswerKind::PredictionDate => {
-                let today = chrono::Utc::now();
+                let today = time::OffsetDateTime::now_utc();
                 Answer::PredictionDate {
                     day: None,
-                    month: u8::try_from(today.month()).expect("month fits in u8"),
+                    month: today.month().into(),
                     year: u16::try_from(today.year()).expect("year fits in u16"),
                 }
             }

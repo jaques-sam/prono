@@ -140,7 +140,7 @@ async fn name_lists_are_stored_and_matched_by_full_name() {
     );
 
     // Stored in whole seconds, as UTC.
-    let at = chrono::DateTime::from_timestamp(1_796_000_000, 0).unwrap();
+    let at = time::OffsetDateTime::from_unix_timestamp(1_796_000_000).unwrap();
     repo.mark_invited(survey_id, "ADA", "lovelace", at).await.unwrap();
     let invited = ListedName {
         invited_at: Some(at),

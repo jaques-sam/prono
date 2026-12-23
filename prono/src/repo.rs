@@ -1,6 +1,6 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use prono_api::{Answer, Question, UserAnswer};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::Result;
@@ -17,7 +17,7 @@ pub struct ListedName {
     /// Where to send an invitation, if known.
     pub email: Option<String>,
     /// When the last invitation was sent, if ever.
-    pub invited_at: Option<DateTime<Utc>>,
+    pub invited_at: Option<OffsetDateTime>,
 }
 
 impl ListedName {
@@ -72,7 +72,7 @@ pub trait Repo: Send + Sync {
 
     /// Records that an invitation was sent `at` to a name on the list of
     /// survey `survey_id`.
-    async fn mark_invited(&self, survey_id: u64, first_name: &str, last_name: &str, at: DateTime<Utc>) -> Result<()>;
+    async fn mark_invited(&self, survey_id: u64, first_name: &str, last_name: &str, at: OffsetDateTime) -> Result<()>;
 
     /// Takes a participant off the name list of survey `survey_id`.
     async fn disallow_user(&self, survey_id: u64, first_name: &str, last_name: &str) -> Result<()>;

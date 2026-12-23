@@ -1,8 +1,8 @@
 use std::sync::{Mutex, MutexGuard};
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use prono_api::{Answer, Question, UserAnswer};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{Error, ListedName, Repo, Result};
@@ -154,7 +154,7 @@ impl Repo for MemoryRepo {
         Ok(true)
     }
 
-    async fn mark_invited(&self, survey_id: u64, first_name: &str, last_name: &str, at: DateTime<Utc>) -> Result<()> {
+    async fn mark_invited(&self, survey_id: u64, first_name: &str, last_name: &str, at: OffsetDateTime) -> Result<()> {
         if let Some(listed) = listed_mut(&mut self.state(), survey_id, first_name, last_name) {
             listed.invited_at = Some(at);
         }

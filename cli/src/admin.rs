@@ -320,9 +320,14 @@ async fn invite(
         let mail = invitation(&survey, listed, pass_phrase);
         match mailer.send(&mail) {
             Ok(()) => {
-                repo.mark_invited(survey_id, &listed.first_name, &listed.last_name, chrono::Utc::now())
-                    .await
-                    .map_err(|e| format!("sent to '{name}', but not recorded: {e}"))?;
+                repo.mark_invited(
+                    survey_id,
+                    &listed.first_name,
+                    &listed.last_name,
+                    time::OffsetDateTime::now_utc(),
+                )
+                .await
+                .map_err(|e| format!("sent to '{name}', but not recorded: {e}"))?;
                 report.push(format!("Invitation sent to {name} <{}>.", mail.to));
             }
             Err(err) => {
@@ -373,7 +378,14 @@ fn describe_listed(survey: &Survey, listed: &ListedName) -> String {
     let email = match (&listed.email, listed.invited_at) {
         (None, _) => String::new(),
         (Some(email), None) => format!(" <{email}> [not invited]"),
-        (Some(email), Some(at)) => format!(" <{email}> [invited {}]", at.format("%Y-%m-%d %H:%M UTC")),
+        (Some(email), Some(at)) => {
+            format!(
+                " <{email}> [invited {} {:02}:{:02} UTC]",
+                at.date(),
+                at.hour(),
+                at.minute()
+            )
+        }
     };
     let pass_phrase = match (&listed.pass_phrase, survey.personal_pass_phrases) {
         (_, false) => String::new(),
@@ -719,7 +731,7 @@ mod tests {
         ok(&repo, names(with_email)).await;
         ok(&repo, allow(2, "Bob", "Ray")).await;
         ok(&repo, allow(6, "bob", "RAY")).await;
-        let invited = chrono::Utc::now();
+        let invited = time::OffsetDateTime::now_utc();
         repo.mark_invited(2, "Ada", "Lovelace", invited).await.unwrap();
         let bobs_phrase = pass_phrase_of(&repo, "RAY").await;
 
@@ -848,6 +860,16 @@ mod tests {
             "{report}"
         );
         assert_eq!(outbox.sent().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn the_time_of_an_invitation_is_shown_to_the_minute() {
+        let repo = personal_with_names().await;
+        // 2026-03-04 05:06:07 UTC
+        let at = time::OffsetDateTime::from_unix_timestamp(1_772_600_767).unwrap();
+        repo.mark_invited(6, "Ada", "Lovelace", at).await.unwrap();
+        let shown = ok(&repo, names(NameAction::Show { survey_id: 6 })).await;
+        assert!(shown.contains("[invited 2026-03-04 05:06 UTC]"), "{shown}");
     }
 
     #[tokio::test]

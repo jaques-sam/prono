@@ -271,7 +271,8 @@ impl State {
                 let pending = self.fetch_results(survey, user, backend);
                 self.request = Some(Request::Results(pending));
             } else if survey.scored && self.scores.is_none() {
-                self.request = Some(Request::Scores(backend.scores(survey.id)));
+                let user = self.full_name().unwrap_or_default();
+                self.request = Some(Request::Scores(self.fetch_scores(survey, user, backend)));
             } else if survey.scored && self.correct_answers.is_none() {
                 let entry = self.entry(self.full_name().unwrap_or_default());
                 self.request = Some(Request::CorrectAnswers(backend.correct_answers(survey.id, &entry)));
@@ -435,6 +436,16 @@ impl State {
         }
     }
 
+    /// The scores `survey` shows to `user`: everyone's, or only their own for
+    /// a survey with private results, like [`fetch_results`](Self::fetch_results).
+    fn fetch_scores(&self, survey: &Survey, user: String, backend: &impl Backend) -> Pending<Vec<Score>> {
+        if survey.private_results {
+            backend.own_scores(survey.id, &self.entry(user))
+        } else {
+            backend.scores(survey.id)
+        }
+    }
+
     /// Shows the questions of `survey` to `user`.
     fn open(&mut self, survey: Survey, user: String, backend: &impl Backend) {
         let answers = self
@@ -539,6 +550,9 @@ mod tests {
         /// What `scores` returns, or never answers if `None`.
         scores_answer: Option<Result<Vec<Score>, String>>,
         scores_requests: Cell<usize>,
+        /// The survey and the entry of each request for the own score, in
+        /// order; answered with `scores_answer`.
+        own_scores_requests: RefCell<Vec<(u64, Entry)>>,
         /// What `correct_answers` returns, or never answers if `None`.
         correct_answer: Option<Result<CorrectAnswers, String>>,
         /// The survey and the entry of each request for correct answers, in order.
@@ -571,6 +585,7 @@ mod tests {
                 enter_requests: RefCell::default(),
                 scores_answer: Some(Ok(Vec::new())),
                 scores_requests: Cell::default(),
+                own_scores_requests: RefCell::default(),
                 correct_answer: Some(Ok(CorrectAnswers::new())),
                 correct_requests: RefCell::default(),
                 name_answer: Some(Ok(false)),
@@ -650,6 +665,11 @@ mod tests {
 
         fn scores(&self, _survey_id: u64) -> Pending<Vec<Score>> {
             self.scores_requests.set(self.scores_requests.get() + 1);
+            self.scores_answer.clone().map_or_else(Pending::never, Pending::ready)
+        }
+
+        fn own_scores(&self, survey_id: u64, entry: &Entry) -> Pending<Vec<Score>> {
+            self.own_scores_requests.borrow_mut().push((survey_id, entry.clone()));
             self.scores_answer.clone().map_or_else(Pending::never, Pending::ready)
         }
 
@@ -1539,6 +1559,27 @@ mod tests {
 
         state.poll(&backend);
         assert_eq!((backend.results_requests.get(), backend.scores_requests.get()), (1, 1));
+    }
+
+    #[test]
+    fn a_scored_survey_with_private_results_only_asks_for_the_own_score() {
+        let own = vec![score("Sam Smith", 1)];
+        let backend = FakeBackend::new(None).with_scores(Some(Ok(own.clone())));
+        let mut state = unlocked("Sam Smith", &backend);
+        let mut survey = scored_survey();
+        survey.private_results = true;
+        state.phase = Phase::Done { survey };
+        for _ in 0..4 {
+            state.poll(&backend);
+        }
+
+        let sam = Entry {
+            user: "Sam Smith".into(),
+            pass_phrase: Some(PASS_PHRASE.into()),
+        };
+        assert_eq!(*backend.own_scores_requests.borrow(), [(SURVEY_ID, sam)]);
+        assert_eq!(backend.scores_requests.get(), 0, "never everybody's scores");
+        assert_eq!(state.scores, Some(own));
     }
 
     #[test]

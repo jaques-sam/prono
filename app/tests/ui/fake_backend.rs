@@ -36,6 +36,22 @@ const QUIZ_JSON: &str = r#"{
     ]
 }"#;
 
+/// The scored survey with private results.
+pub const PRIVATE_QUIZ_ID: u64 = 8;
+pub const PRIVATE_QUIZ_TITLE: &str = "Private rivers";
+const PRIVATE_QUIZ_JSON: &str = r#"{
+    "survey_id": 8,
+    "title": "Private rivers",
+    "description": "Rivers quiz",
+    "private_results": true,
+    "questions": [
+        {"question": "River through Paris", "answer_type": "poll",
+         "possible_answers": ["Seine", "Thames"], "correct_answer": "Seine"},
+        {"question": "River through London", "answer_type": "poll",
+         "possible_answers": ["Seine", "Thames"], "correct_answer": "Thames"}
+    ]
+}"#;
+
 /// The survey with an optional answer.
 pub const FEEDBACK_TITLE: &str = "Feedback";
 const FEEDBACK_JSON: &str = r#"{
@@ -131,6 +147,7 @@ impl FakeBackend {
             samples::STARSHIP_JSON,
             samples::COURSE_JSON,
             QUIZ_JSON,
+            PRIVATE_QUIZ_JSON,
             FEEDBACK_JSON,
             ESSAY_JSON,
             LONG_JSON,
@@ -258,7 +275,15 @@ impl Backend for FakeBackend {
     }
 
     fn scores(&self, survey_id: u64) -> Pending<Vec<Score>> {
-        Self::respond(self.results.get(), || Self::now(prono::scores(&self.repo, survey_id)))
+        Self::respond(self.results.get(), || {
+            Self::now(prono::visible_scores(&self.repo, survey_id, Some(MY_DEVICE)))
+        })
+    }
+
+    fn own_scores(&self, survey_id: u64, entry: &Entry) -> Pending<Vec<Score>> {
+        Self::respond(self.results.get(), || {
+            Self::now(prono::own_scores(&self.repo, survey_id, entry))
+        })
     }
 
     fn correct_answers(&self, survey_id: u64, entry: &Entry) -> Pending<CorrectAnswers> {

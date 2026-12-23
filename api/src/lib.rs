@@ -58,10 +58,21 @@ pub fn own_answers_path(survey_id: u64) -> String {
 }
 
 /// REST path of a scored survey's scores: `GET` returns a JSON list of
-/// [`Score`]s, best first.
+/// [`Score`]s, best first. For a survey with private results that is only the
+/// score of the participant registered on the calling device, identified by the
+/// headers of a submission; [`own_scores_path`] works on any device.
 #[must_use]
 pub fn scores_path(survey_id: u64) -> String {
     format!("/api/surveys/{survey_id}/scores")
+}
+
+/// REST path of a participant's own score in a scored survey, from any device:
+/// `POST` an [`Entry`] and get the JSON list of [`Score`]s with only theirs
+/// (empty when they did not answer), or an error like [`own_answers_path`]. It
+/// sends the same API key and device id headers as a submission.
+#[must_use]
+pub fn own_scores_path(survey_id: u64) -> String {
+    format!("/api/surveys/{survey_id}/own-scores")
 }
 
 /// REST path of the correct answers of a scored survey, for a participant who

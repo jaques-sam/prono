@@ -22,6 +22,9 @@ pub trait Backend {
     fn own_results(&self, survey_id: u64, entry: &Entry) -> Pending<Results>;
     /// The scores of a scored survey, best first.
     fn scores(&self, survey_id: u64) -> Pending<Vec<Score>>;
+    /// Only the score of `entry`'s participant, on any device: what a scored
+    /// survey with private results shows.
+    fn own_scores(&self, survey_id: u64, entry: &Entry) -> Pending<Vec<Score>>;
     /// The correct answers of a scored survey, which the backend only gives
     /// to `entry`'s participant once they answered it.
     fn correct_answers(&self, survey_id: u64, entry: &Entry) -> Pending<CorrectAnswers>;
@@ -144,6 +147,13 @@ impl Backend for HttpBackend {
             ehttp::Request::get(self.url(&prono_api::scores_path(survey_id))),
             parse_json,
         )
+    }
+
+    fn own_scores(&self, survey_id: u64, entry: &Entry) -> Pending<Vec<Score>> {
+        match ehttp::Request::post_json(self.url(&prono_api::own_scores_path(survey_id)), entry) {
+            Ok(request) => self.send(self.authorized(request), parse_json),
+            Err(err) => Pending::ready(Err(err.to_string())),
+        }
     }
 
     fn correct_answers(&self, survey_id: u64, entry: &Entry) -> Pending<CorrectAnswers> {

@@ -7,7 +7,7 @@ use prono_api::{API_KEY, DEVICE_ID_HEADER, Entry, Submission};
 /// Registers the REST endpoints; their paths are [`prono_api::answers_path`],
 /// [`prono_api::surveys_path`], [`prono_api::entry_path`],
 /// [`prono_api::own_answers_path`], [`prono_api::correct_answers_path`],
-/// [`prono_api::scores_path`] and
+/// [`prono_api::scores_path`], [`prono_api::own_scores_path`] and
 /// [`prono_api::user_path`].
 pub fn routes(config: &mut web::ServiceConfig) {
     // A body or path that does not parse is a rejected request like any other: logged, and answered like one.
@@ -23,6 +23,7 @@ pub fn routes(config: &mut web::ServiceConfig) {
         .service(get_correct_answers)
         .service(get_answers)
         .service(get_scores)
+        .service(get_own_scores)
         .service(get_user);
 }
 
@@ -113,10 +114,31 @@ async fn get_answers(
 }
 
 /// The scores of a scored survey, best first, as a JSON list of
-/// [`prono_api::Score`]s.
+/// [`prono_api::Score`]s: everybody's, or only the caller's own when the survey
+/// has `private_results`. The caller is recognised like for [`get_answers`].
 #[get("/api/surveys/{survey_id}/scores")]
-async fn get_scores(repo: web::Data<dyn Repo>, survey_id: web::Path<u64>) -> Result<HttpResponse, ApiError> {
-    let scores = prono::scores(repo.get_ref(), *survey_id).await?;
+async fn get_scores(
+    repo: web::Data<dyn Repo>,
+    survey_id: web::Path<u64>,
+    req: HttpRequest,
+) -> Result<HttpResponse, ApiError> {
+    let device_id = authorized_device(&req).ok();
+    let scores = prono::visible_scores(repo.get_ref(), *survey_id, device_id).await?;
+    Ok(HttpResponse::Ok().json(scores))
+}
+
+/// The participant's own [`prono_api::Score`] in a scored survey, as a JSON
+/// list, from whatever device: their name and the survey's pass phrase identify
+/// them. Same API key and device id as a submission.
+#[post("/api/surveys/{survey_id}/own-scores")]
+async fn get_own_scores(
+    repo: web::Data<dyn Repo>,
+    survey_id: web::Path<u64>,
+    entry: web::Json<Entry>,
+    req: HttpRequest,
+) -> Result<HttpResponse, ApiError> {
+    authorized_device(&req)?;
+    let scores = prono::own_scores(repo.get_ref(), *survey_id, &entry).await?;
     Ok(HttpResponse::Ok().json(scores))
 }
 
@@ -212,6 +234,12 @@ mod tests {
         "survey_id": 3, "title": "Quiz", "description": "A quiz",
         "questions": [{"question": "Capital of Belgium", "answer_type": "text", "correct_answer": "Brussels"}]
     }"#;
+    const PRIVATE_QUIZ_ID: u64 = 4;
+    const PRIVATE_QUIZ_PASS_PHRASE: &str = "for your eyes only";
+    const PRIVATE_QUIZ: &str = r#"{
+        "survey_id": 4, "title": "Private quiz", "description": "A quiz", "private_results": true,
+        "questions": [{"question": "Seat of the EU", "answer_type": "text", "correct_answer": "Brussels"}]
+    }"#;
 
     fn submission(user: &str) -> Submission {
         let survey = samples::starship();
@@ -232,11 +260,14 @@ mod tests {
     /// Sends each request in turn to one backend and returns the statuses
     /// and the last response body.
     async fn run(requests: Vec<actix_test::TestRequest>) -> (Vec<StatusCode>, String) {
-        let repo = MemoryRepo::with_surveys([samples::STARSHIP_JSON, samples::COURSE_JSON, QUIZ]);
+        let repo = MemoryRepo::with_surveys([samples::STARSHIP_JSON, samples::COURSE_JSON, QUIZ, PRIVATE_QUIZ]);
         repo.set_pass_phrase(SURVEY_ID, PASS_PHRASE).await.unwrap();
         repo.set_pass_phrase(COURSE_ID, COURSE_PASS_PHRASE).await.unwrap();
         prono::allow_user(&repo, COURSE_ID, "Ada", "Lovelace").await.unwrap();
         repo.set_pass_phrase(QUIZ_ID, PASS_PHRASE).await.unwrap();
+        repo.set_pass_phrase(PRIVATE_QUIZ_ID, PRIVATE_QUIZ_PASS_PHRASE)
+            .await
+            .unwrap();
         let repo: web::Data<dyn Repo> = web::Data::from(Arc::new(repo) as Arc<dyn Repo>);
         let app = actix_test::init_service(App::new().app_data(repo).configure(routes)).await;
         let mut statuses = Vec::new();
@@ -566,6 +597,51 @@ mod tests {
         let (_, body) = run(vec![open(Some("dev-1"), API_KEY, Some(PASS_PHRASE))]).await;
         assert!(!body.contains("Brussels"));
         assert!(body.contains(r#""scored":true"#));
+    }
+
+    #[actix_web::test]
+    async fn a_private_scored_survey_gives_each_participant_only_their_own_score() {
+        let quiz = Survey::from_json(PRIVATE_QUIZ).unwrap();
+        let answer = |user: &str, device, text: &str| {
+            let submission =
+                Submission::new(user, &quiz, &[Answer::Text(text.into())]).with_pass_phrase(PRIVATE_QUIZ_PASS_PHRASE);
+            post(PRIVATE_QUIZ_ID, Some(device), API_KEY, &submission)
+        };
+        let scores_after = async |request: actix_test::TestRequest| {
+            let (statuses, body) = run(vec![
+                answer("Ann", "dev-1", "Paris"),
+                answer("Bob", "dev-2", "Brussels"),
+                request,
+            ])
+            .await;
+            (statuses[2], body)
+        };
+        let get = || actix_test::TestRequest::get().uri(&prono_api::scores_path(PRIVATE_QUIZ_ID));
+        let own = |pass_phrase| {
+            post_entry(
+                &prono_api::own_scores_path(PRIVATE_QUIZ_ID),
+                "dev-3",
+                "Bob",
+                Some(pass_phrase),
+            )
+        };
+        let only_bob = r#"[{"user":"Bob","points":1}]"#;
+
+        let (status, body) = scores_after(get()).await;
+        assert_eq!((status, body.as_str()), (StatusCode::OK, "[]"));
+        let from_dev_2 = get()
+            .insert_header((header::AUTHORIZATION, format!("Bearer {API_KEY}")))
+            .insert_header((DEVICE_ID_HEADER, "dev-2"));
+        let (status, body) = scores_after(from_dev_2).await;
+        assert_eq!((status, body.as_str()), (StatusCode::OK, only_bob));
+
+        let (status, body) = scores_after(own(PRIVATE_QUIZ_PASS_PHRASE)).await;
+        assert_eq!((status, body.as_str()), (StatusCode::OK, only_bob));
+        let (status, _) = scores_after(own("nope")).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let wrong_key = own(PRIVATE_QUIZ_PASS_PHRASE).insert_header((header::AUTHORIZATION, "Bearer wrong key"));
+        let (status, _) = scores_after(wrong_key).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 
     #[actix_web::test]

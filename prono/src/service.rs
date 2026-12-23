@@ -366,18 +366,53 @@ pub async fn clear_answers(repo: &dyn Repo, survey_id: u64, user: &str) -> Resul
     Ok(deleted)
 }
 
-/// What each participant got right in survey `survey_id`, best first.
+/// What each participant got right in survey `survey_id`, best first, for the
+/// administrator: the participants get [`visible_scores`] or [`own_scores`].
 ///
 /// # Errors
 ///
 /// [`Error::Invalid`] for an unknown survey or one that is not scored, or a
 /// repository error.
 pub async fn scores(repo: &dyn Repo, survey_id: u64) -> Result<Vec<Score>> {
+    let survey = scored_survey(repo, survey_id).await?;
+    Ok(survey.scores(&collect_results(repo, &survey).await?))
+}
+
+/// The scores survey `survey_id` shows to the participant on `device_id`:
+/// the ranking of everybody, or for a survey with
+/// [`private_results`](Survey::private_results) only their own score, by the
+/// same rules as [`visible_results`].
+///
+/// # Errors
+///
+/// [`Error::Invalid`] for an unknown survey or one that is not scored, or a
+/// repository error.
+pub async fn visible_scores(repo: &dyn Repo, survey_id: u64, device_id: Option<&str>) -> Result<Vec<Score>> {
+    let survey = scored_survey(repo, survey_id).await?;
+    Ok(survey.scores(&visible_results(repo, survey_id, device_id).await?))
+}
+
+/// The score of `entry`'s participant in survey `survey_id`, from whatever
+/// device: what a survey with [`private_results`](Survey::private_results)
+/// shows them. Empty when they did not answer it. They are identified like
+/// for [`own_results`].
+///
+/// # Errors
+///
+/// Those of [`own_results`], or [`Error::Invalid`] for a survey that is not
+/// scored.
+pub async fn own_scores(repo: &dyn Repo, survey_id: u64, entry: &Entry) -> Result<Vec<Score>> {
+    let own = own_results(repo, survey_id, entry).await?;
+    Ok(scored_survey(repo, survey_id).await?.scores(&own))
+}
+
+/// Survey `survey_id`, which must have correct answers.
+async fn scored_survey(repo: &dyn Repo, survey_id: u64) -> Result<Survey> {
     let survey = survey(repo, survey_id).await?;
     if !survey.scored {
         return Err(Invalid::NotScored(survey_id).into());
     }
-    Ok(survey.scores(&collect_results(repo, &survey).await?))
+    Ok(survey)
 }
 
 /// The correct answers of survey `survey_id`, for `entry`'s participant once
@@ -1226,7 +1261,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_scored_survey_can_keep_its_answers_private_but_still_ranks_everybody() {
+    async fn a_private_scored_survey_shows_each_participant_only_their_own_score() {
         let repo = MemoryRepo::default();
         let private_quiz = QUIZ.replace(
             r#""description": "A quiz","#,
@@ -1247,19 +1282,43 @@ mod tests {
         );
         let own = own_results(&repo, quiz.id, &entry("Ann", PASS_PHRASE)).await.unwrap();
         assert_eq!(users(&own), ["Ann"]);
-        let ranking: Vec<_> = scores(&repo, quiz.id)
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|s| (s.user, s.points))
-            .collect();
-        assert_eq!(ranking, [("Ann".into(), 2), ("Bob".into(), 1)]);
+        let points = |user: &str, points| Score {
+            user: user.into(),
+            points,
+        };
+        assert_eq!(
+            visible_scores(&repo, quiz.id, Some("dev-2")).await.unwrap(),
+            [points("Bob", 1)]
+        );
+        for device in [Some("dev-new"), None] {
+            assert_eq!(visible_scores(&repo, quiz.id, device).await.unwrap(), [], "{device:?}");
+        }
+        // By name and pass phrase, a participant finds their score from any device.
+        assert_eq!(
+            own_scores(&repo, quiz.id, &entry("ann", PASS_PHRASE)).await.unwrap(),
+            [points("Ann", 2)]
+        );
+        assert_eq!(
+            own_scores(&repo, quiz.id, &entry("Ann", "nope")).await.unwrap_err(),
+            Error::WrongPassPhrase
+        );
+        // The administrator still gets the whole ranking.
+        assert_eq!(
+            scores(&repo, quiz.id).await.unwrap(),
+            [points("Ann", 2), points("Bob", 1)]
+        );
     }
 
     #[tokio::test]
     async fn scores_need_a_scored_survey() {
         let repo = repo().await;
         let err = scores(&repo, SURVEY_ID).await.unwrap_err();
+        assert_eq!(err, Error::Invalid(Invalid::NotScored(SURVEY_ID)));
+        let err = visible_scores(&repo, SURVEY_ID, None).await.unwrap_err();
+        assert_eq!(err, Error::Invalid(Invalid::NotScored(SURVEY_ID)));
+        let err = own_scores(&repo, SURVEY_ID, &entry("Ann", PASS_PHRASE))
+            .await
+            .unwrap_err();
         assert_eq!(err, Error::Invalid(Invalid::NotScored(SURVEY_ID)));
         let err = scores(&repo, 999).await.unwrap_err();
         assert_eq!(err, Error::Invalid(Invalid::UnknownSurvey(999)));

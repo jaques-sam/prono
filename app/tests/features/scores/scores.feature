@@ -30,6 +30,26 @@ Feature: Scores
     Then I see everyone's answers
     And I see no scores
 
+  Scenario: A survey with private results only shows my own score
+    Given "Alice Adams" already got 2 answers of the private quiz right from another device
+    And I answer the private quiz as "Sam Smith"
+    And I choose "Seine" for "River through Paris"
+    And I choose "Seine" for "River through London"
+    When I submit my answers
+    Then I see the score "Your score: 1 of 2"
+    And I see no scores
+    And I see no "Alice Adams" line
+    And I see no error
+
+  Scenario: My own score of a survey with private results is shown on another device
+    Given "Alice Adams" already got 2 answers of the private quiz right from another device
+    And "Sam Smith" already got 1 answers of the private quiz right from another device
+    When I enter the name "Sam Smith"
+    And I start the private quiz
+    Then I see the score "Your score: 1 of 2"
+    And I see no "Alice Adams" line
+    And I see no error
+
   Scenario: A perfect score
     Given I answer the quiz as "Sam Smith"
     And I choose "Brussels" for "Capital of Belgium"

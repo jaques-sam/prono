@@ -34,9 +34,9 @@ pub struct Survey {
     /// one: the pass phrase proves who the participant is.
     #[serde(default)]
     pub personal_pass_phrases: bool,
-    /// Whether the results only show a participant their own answers, instead
-    /// of everybody's. The scores of a [`scored`](Survey::scored) survey
-    /// still rank everybody: they show names and points, never answers.
+    /// Whether the results only show a participant their own answers, and
+    /// of a [`scored`](Survey::scored) survey only their own score, instead of
+    /// everybody's.
     #[serde(default)]
     pub private_results: bool,
     /// Whether every question has a correct answer, so the participants get

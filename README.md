@@ -91,7 +91,7 @@ cargo run --bin prono-cli -- surveys upload my_survey.json
   participant's name and the survey's pass phrase (and name list), so they can be seen on any device, and the
   backend refuses a request without those (`403`). The older results request only gets the answers of the
   participant registered on the calling device, and nothing without a device. A scored survey can have it too: the
-  ranking still shows everybody's score, but only the participant's own answers are shown.
+  participant then only sees their own score, not the ranking (`prono-cli surveys scores <id>` still shows it).
 - `link` is optional; `possible_answers` is for `poll` questions only. So is `other_label`, the name of the free
   answer next to the options (default: `Other`), for questions where that does not fit.
 - `answer_optional` (default `false`), for `text` and `poll` questions only: with `"answer_optional": true` the
@@ -100,7 +100,7 @@ cargo run --bin prono-cli -- surveys upload my_survey.json
   input field (several rows high) in which long answers wrap.
 - **Scores:** give every question a `correct_answer` (text or option for `text` and `poll`,
   `{"month": 7, "year": 2028}` for `prediction_date`) and the survey is scored: participants see a ranking of the
-  correct answers after submitting, and each of their own answers gets a check mark, or a cross in red with the correct
+  correct answers after submitting (only their own score with `"private_results": true`), and each of their own answers gets a check mark, or a cross in red with the correct
   answer in green. All questions need one, or none. The correct answers stay on the backend until a participant has
   answered (`POST /api/surveys/{id}/correct-answers`, with their name and pass phrase), so a
   prediction survey can be uploaded again with them once the events happened; the answers already given are kept.

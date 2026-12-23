@@ -4,7 +4,7 @@ use cucumber::{given, then, when};
 use prono_api::Answer;
 use prono_app::verdict::{RIGHT, WRONG};
 
-use crate::fake_backend::{PASS_PHRASE, QUIZ_ID, QUIZ_TITLE};
+use crate::fake_backend::{PASS_PHRASE, PRIVATE_QUIZ_ID, PRIVATE_QUIZ_TITLE, QUIZ_ID, QUIZ_TITLE};
 use crate::world::World;
 
 #[given(expr = "I answer the quiz as {string}")]
@@ -13,14 +13,34 @@ fn answer_quiz(world: &mut World, name: String) {
     world.answer_survey_as(&name, QUIZ_TITLE, PASS_PHRASE);
 }
 
+#[given(expr = "I answer the private quiz as {string}")]
+fn answer_private_quiz(world: &mut World, name: String) {
+    world.answer_survey_as(&name, PRIVATE_QUIZ_TITLE, PASS_PHRASE);
+}
+
+#[when("I start the private quiz")]
+fn start_private_quiz(world: &mut World) {
+    world.start_survey(PRIVATE_QUIZ_TITLE, PASS_PHRASE);
+}
+
 #[given(expr = "{string} already got {int} answers of the quiz right from another device")]
 fn quiz_taken(world: &mut World, name: String, right: usize) {
+    take_quiz(world, QUIZ_ID, &name, right);
+}
+
+#[given(expr = "{string} already got {int} answers of the private quiz right from another device")]
+fn private_quiz_taken(world: &mut World, name: String, right: usize) {
+    take_quiz(world, PRIVATE_QUIZ_ID, &name, right);
+}
+
+/// `name` answered survey `survey_id`, with the first `right` answers right.
+fn take_quiz(world: &mut World, survey_id: u64, name: &str, right: usize) {
     let right = Cell::new(right);
     let device = format!("device-of-{name}");
     world
         .session()
         .backend
-        .seed_answers(QUIZ_ID, &name, &device, |question| {
+        .seed_answers(survey_id, name, &device, |question| {
             let correct = question
                 .correct_answer
                 .clone()

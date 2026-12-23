@@ -388,9 +388,10 @@ fn done(
 
     if survey.scored {
         ui.separator();
-        ui.label("Scores");
+        let out_of = survey.questions.len();
         match scores {
-            Some(scores) => scoreboard(ui, scores, survey.questions.len()),
+            Some(scores) if survey.private_results => own_score(ui, scores, out_of),
+            Some(scores) => scoreboard(ui, scores, out_of),
             None => {
                 ui.spinner();
             }
@@ -452,8 +453,16 @@ fn done(
 
 /// The ranking of a scored survey, one line per participant.
 fn scoreboard(ui: &mut egui::Ui, scores: &[Score], out_of: usize) {
+    ui.label("Scores");
     for (rank, score) in scores.iter().enumerate() {
         ui.label(score_line(rank + 1, score, out_of));
+    }
+}
+
+/// The participant's own score, without a rank: the others' are private.
+fn own_score(ui: &mut egui::Ui, scores: &[Score], out_of: usize) {
+    for score in scores {
+        ui.label(format!("Your score: {} of {out_of}", score.points));
     }
 }
 

@@ -13,8 +13,8 @@ targets = ["x86_64-unknown-linux-gnu", "wasm32-unknown-unknown"]
 [dependencies]
 prono_api = { path = "../api" }
 
-egui = "0.36.0"
-eframe = { version = "0.36.0", default-features = false, features = [
+egui = "0.36.2"
+eframe = { version = "0.36.2", default-features = false, features = [
     "accesskit",     # Make egui compatible with screen readers. NOTE: adds a lot of dependencies.
     "default_fonts", # Embed the default egui fonts.
     "glow",          # Use the glow rendering backend. Alternative: "wgpu".
@@ -23,12 +23,12 @@ eframe = { version = "0.36.0", default-features = false, features = [
 ] }
 ehttp = { version = "0.7.3", features = ["json"] }
 log = "0.4.35"
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 
 # native:
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 dirs = "6.0.0"
-env_logger = "0.11.11"
+env_logger = "0.11.13"
 uuid = { version = "1", features = ["v4"] }
 
 # web:
@@ -43,7 +43,7 @@ prono_api = { path = "../api", features = ["samples"] }
 
 cucumber = "0.23.0"
 egui_kittest = "0.36.2"
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 ttf-parser = "0.25.1"
 futures = { version = "0.3.34", default-features = false, features = ["executor"] }
 

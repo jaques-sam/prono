@@ -46,8 +46,6 @@ There is one definition of each survey type (in `prono_api`), and the rules
 live there too, so the app checks a submission with exactly the code the
 backend uses to accept it.
 
-> The diagram in [`docs/architecture.drawio.png`](docs/architecture.drawio.png) predates this layout.
-
 
 ### Adding a questionnaire
 

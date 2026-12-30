@@ -4,7 +4,7 @@ set -eux
 
 cargo fmt --all -- --check
 cargo machete
-cargo audit
+cargo deny check
 cargo check --quiet --workspace --all-targets --all-features
 cargo check --release --quiet --workspace --all-targets --all-features
 cargo check --release --quiet --all-features --package prono-app --target wasm32-unknown-unknown

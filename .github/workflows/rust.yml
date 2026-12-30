@@ -65,8 +65,8 @@ jobs:
           command: fmt
           args: --all -- --check
 
-  audit:
-    name: Cargo Audit
+  deny:
+    name: Cargo Deny
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -76,11 +76,12 @@ jobs:
           toolchain: stable
       - name: Install binstall
         run: curl -L --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
-      - name: Install cargo-audit
-        run: cargo binstall cargo-audit --secure
+      - name: Install cargo-deny
+        run: cargo binstall cargo-deny --secure
       - uses: actions-rs/cargo@v1
         with:
-          command: audit
+          command: deny
+          args: check
 
   clippy:
     name: Clippy

@@ -2,6 +2,7 @@
 name = "prono_api"
 version = "0.1.0"
 edition = "2024"
+publish = false
 
 # Shared by every binary, including the wasm web app: keep it free of
 # native-only dependencies.

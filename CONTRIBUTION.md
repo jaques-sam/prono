@@ -17,7 +17,7 @@
 - Install cargo-binstall: https://github.com/cargo-bins/cargo-binstall
 - Install cargo tools using binstall:
 ```sh
-cargo binstall cargo-audit cargo-tarpaulin cargo typos-cli lychee trunk
+cargo binstall cargo-deny cargo-tarpaulin cargo typos-cli lychee trunk
 ```
 
 On Linux you need the following libraries:

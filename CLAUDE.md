@@ -61,7 +61,7 @@ cargo test <test-name> -- --nocapture
 ```sh
 ./checks.sh
 ```
-This script runs: typos, lychee, fmt, machete, audit, check (debug + release + wasm), clippy, tarpaulin, doc tests, and trunk build.
+This script runs: typos, lychee, fmt, machete, deny, check (debug + release + wasm), clippy, tarpaulin, doc tests, and trunk build.
 
 ## Code Quality
 
@@ -75,9 +75,9 @@ cargo fmt --all
 cargo clippy --release --workspace --all-targets --all-features -- -D warnings -W clippy::all -W clippy::pedantic
 ```
 
-**Security audit:**
+**Dependencies (advisories, licenses, sources; configured in `deny.toml`):**
 ```sh
-cargo audit
+cargo deny check
 ```
 
 ## Architecture
@@ -146,7 +146,7 @@ rustup target add wasm32-unknown-unknown
 curl -L --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
 
 # Install cargo tools:
-cargo binstall trunk cargo-tarpaulin cargo-machete cargo-audit --secure
+cargo binstall trunk cargo-tarpaulin cargo-machete cargo-deny --secure
 ```
 
 **Linux dependencies:**
@@ -162,7 +162,7 @@ dnf install clang clang-devel clang-tools-extra libxkbcommon-devel pkg-config op
 ## CI/CD
 
 CI runs on push/PR via `.github/workflows/rust.yml`:
-- Checks, tests (with 80% coverage requirement), fmt, clippy, audit
+- Checks, tests (with 80% coverage requirement), fmt, clippy, deny
 - Builds for multiple targets: Linux (x86_64, arm), macOS (x86_64, aarch64), Windows
 - Wasm32 validation and trunk build
 - Web deployment to GitHub Pages (`pages.yml`) on `main` branch updates, and to kr8ium.com (`kr8ium.yml`, over SSH) on `release` branch updates

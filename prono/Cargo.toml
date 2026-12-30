@@ -2,6 +2,7 @@
 name = "prono"
 version = "0.1.0"
 edition = "2024"
+publish = false
 
 # Server-side core: submit/results use cases, the repository (MySQL and
 # in-memory) and the database configuration. Used by the backend and the CLI.

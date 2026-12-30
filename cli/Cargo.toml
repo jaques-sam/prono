@@ -10,7 +10,7 @@ clap = { version = "4", features = ["derive"] }
 inquire = { version = "0.9", default-features = false, features = ["crossterm"] }
 time = { version = "0.3.55", default-features = false, features = ["std"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
-env_logger = "0.11"
+env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
 lettre = { version = "0.11.26", default-features = false, features = ["builder", "hostname", "pool", "rustls-tls", "smtp-transport"] }
 
 [dev-dependencies]
